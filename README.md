@@ -1,0 +1,119 @@
+<div>
+    <img width="90" alt="Logo" src="images/logo.png" style="margin-right:10px" align=left alt="logo"><H1>tricky-ssh</H1><br>
+</div>
+
+A web interface for your OpenSSH server.
+
+> [!IMPORTANT]
+> tricky-ssh needs a mode (`--private`, `--network`, or `--public`) **and** an SSH server (`--ssh-server`). It will not start without both.
+
+Tricky-ssh opens an OpenSSH connection inside a browser terminal, so you work on your own server with the tools, files, and permissions you already have. It also provides a file browser with upload/download, live CPU/memory/disk stats, a process list, a local-service reverse proxy, and a small companion CLI.
+
+## Requirements
+
+- Python 3 (standard library only)
+- An OpenSSH client (`ssh`) and a reachable SSH server, or the Docker image below, which runs its own server
+- Optional tools: `tar` for folder downloads, `ps` for the process list, `ffmpeg`/PulseAudio for the audio endpoint
+
+## Start the web interface
+
+Listen on loopback only (use your own SSH tunnel or reverse proxy to reach it):
+
+```sh
+python3 main.py --private --ssh-server localhost:22
+```
+
+Listen on this machine's LAN/home IP address, so only devices on your own network can reach the page:
+
+```sh
+python3 main.py --network --ssh-server localhost:22
+```
+
+Listen on all interfaces so any reachable machine can open the page:
+
+```sh
+python3 main.py --public --ssh-server user@example.com:22
+```
+
+Then open the printed URL (`http://127.0.0.1:8000` for private, `http://<your-lan-ip>:8000` for network, or `http://<your-host>:8000` for public) and authenticate with your SSH credentials in the terminal. `server.py` accepts the same flags.
+
+### Flags
+
+| Flag | Description |
+| --- | --- |
+| `--private` | Bind the web interface to `127.0.0.1` only. |
+| `--network` | Bind to this machine's detected LAN/home IP address (override with `TRICKY_NETWORK_HOST`). Only devices on your network can reach it. |
+| `--public` | Bind the web interface to `0.0.0.0`. Protect it with a firewall or authenticated reverse proxy. |
+
+Exactly one mode is required.
+| `--ssh-server [USER@]HOST[:PORT]` | Required SSH target for the terminal, e.g. `localhost:22`, `root@example.com`, `[::1]:2222`. |
+| `--ssh-user USER` | SSH user; overrides the user in `--ssh-server`, then `TRICKY_SSH_USER`, then the current user. |
+| `--ssh-key PATH` | Private key to pass to `ssh -i` (`TRICKY_SSH_KEY`). |
+| `--ssh-opt OPTION` | Extra OpenSSH `-o` option, repeatable (`TRICKY_SSH_OPTS`), e.g. `StrictHostKeyChecking=accept-new`. |
+| `--port PORT` | Web server port (default `8000`, or `TRICKY_PORT`/`PORT`). |
+
+Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, and `TRICKY_DEBUG=0` quiets request logging.
+
+## Docker
+
+The included Alpine image installs an OpenSSH server, the web interface, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
+
+```sh
+docker compose up --build
+```
+
+Open `http://localhost:8000`. The container's SSH server is mapped to host port `2222` (`root` / password `tricky` by default — change it).
+
+To build and run without Compose:
+
+```sh
+docker build -t tricky-ssh .
+docker run -d --name tricky-ssh \
+  -p 8000:8000 -p 2222:22 \
+  -e SSH_PASSWORD='choose-a-password' \
+  -e TRICKY_SSH_SERVER='localhost:22' \
+  tricky-ssh
+```
+
+To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER` to that host. Mount a directory at `/workspace` (or set `TRICKY_WORKSPACE`) to keep session files outside the container.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TRICKY_MODE` | `public` | `--private`, `--network`, or `--public` used when no arguments are passed to the container. |
+| `TRICKY_SSH_SERVER` | `localhost:22` | SSH target for the web terminal. |
+| `SSH_PASSWORD` | `tricky` | Password for the container's `root` SSH account. |
+| `TRICKY_PORT` | `8000` | Web interface port inside the container. |
+| `TRICKY_WORKSPACE` | `/workspace` | Session starting directory. |
+| `TRICKY_NETWORK_HOST` | detected address | Bind address used by `TRICKY_MODE=network` (the container's own address by default). |
+| `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
+
+Arguments passed to `docker run tricky-ssh <flags>` are forwarded to `main.py`, so you can override the defaults entirely, e.g. `docker run ... tricky-ssh --private --ssh-server myhost:22`. In Docker, `--network` binds the container's own address; use `--public` with published ports if you want the host's network interfaces to serve the page.
+
+## Companion CLI
+
+`src/cli/tricky-ssh.c` builds into the `tricky-ssh` command (also installed in the Docker image):
+
+```sh
+tricky-ssh --help
+tricky-ssh --info
+tricky-ssh --mem
+tricky-ssh --top
+tricky-ssh --bench
+```
+
+## Security
+
+- The web terminal runs with the privileges of the SSH user you connect as. Do not expose `--public` directly to the internet; put it behind a VPN or an authenticated reverse proxy.
+- `--network` limits the listener to your LAN/home address, but anyone on that network can still open the page.
+- Change the default Docker SSH password, or use key authentication on an external server.
+- `--private` is the safest mode when the interface is only used from the same machine.
+
+## Contrib
+
+<table>
+  <tbody>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><img src="https://codeberg.org/avatars/6497ffe1597f5fb6406f06a4bb716218ddfbb5c99dd1fee3d48b2a947ea8be59" width="100px;" alt="PascalX"/><br /><sub><b>pascalX</b></sub></a><br /><a href="https://codeberg.org/pascalX" title="Code">💻</a></td>
+    </tr>
+  </tbody>
+</table>

@@ -1,0 +1,2 @@
+This only applies if you're going to use your own self-hosted actions.
+If you run this on a Git server (like GitHub, Codeberg, Forgejo, or Gitea), you'll be doomed!

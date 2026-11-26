@@ -1,0 +1,10 @@
+.git/
+.forgejo/
+__pycache__/
+**/__pycache__/
+*.pyc
+images/
+passing/
+FAQ.md
+README.md
+workspace/

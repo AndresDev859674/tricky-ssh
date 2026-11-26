@@ -1,0 +1,19 @@
+services:
+  tricky-ssh:
+    build: .
+    image: tricky-ssh:latest
+    container_name: tricky-ssh
+    restart: unless-stopped
+    ports:
+      - "${TRICKY_PORT:-8000}:${TRICKY_PORT:-8000}"
+      - "${SSH_HOST_PORT:-2222}:22"
+    environment:
+      TRICKY_MODE: ${TRICKY_MODE:-public}
+      TRICKY_SSH_SERVER: ${TRICKY_SSH_SERVER:-localhost:22}
+      TRICKY_PORT: ${TRICKY_PORT:-8000}
+      TRICKY_WORKSPACE: /workspace
+      TRICKY_NETWORK_HOST: ${TRICKY_NETWORK_HOST:-}
+      SSH_PASSWORD: ${SSH_PASSWORD:-tricky}
+      TRICKY_SSH_OPTS: ${TRICKY_SSH_OPTS:-StrictHostKeyChecking=accept-new}
+    volumes:
+      - ./workspace:/workspace
