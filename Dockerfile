@@ -52,6 +52,8 @@ RUN apk add --no-cache \
       procps \
       pciutils \
       ffmpeg \
+      lsblk \
+      sudo \
       fastfetch
 
 # Optional extras; skip anything unavailable on the current Alpine release.
@@ -95,7 +97,7 @@ RUN set -eu; \
 # prompt; optional helpers are installed individually so one package being
 # unavailable on an Alpine release does not skip the rest of the bundle.
 RUN if [ "$COMPLETE" = "1" ]; then \
-      apk add --no-cache zsh starship; \
+      apk add --no-cache zsh starship neovim; \
       for pkg in zsh-autosuggestions zsh-syntax-highlighting fzf fd ripgrep \
                  bat eza lazygit micro; do \
         apk add --no-cache "$pkg" \
@@ -125,6 +127,7 @@ RUN if [ "$COMPLETE" = "1" ]; then \
           'export SAVEHIST=10000' \
           'setopt SHARE_HISTORY' \
           'eval "$(starship init zsh)"' \
+          'eval "$(starship preset jetpack -o ~/.config/starship.toml)"' \
           '[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ] && source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh' \
           '[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh' \
           'alias reboot="tricky-ssh --reboot"' \
