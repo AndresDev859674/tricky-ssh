@@ -11,7 +11,31 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/xterm-addon-image@0.6.0/lib/xterm-addon-image.js"></script>
     <style>
-        html, body { height: 100%; margin: 0; padding: 0; background: #000000; overflow: hidden; font-family: 'JetBrains Mono', monospace; }
+        /* Powerline/Nerd Font glyphs (e.g. U+E0B0) live in the private use area and
+           are missing from plain JetBrains Mono. Use an installed Nerd Font when
+           available, otherwise fetch the Mono variant from the CDN. */
+        @font-face {
+            font-family: 'Tricky Nerd Mono';
+            src: local('JetBrainsMono Nerd Font Mono'), local('JetBrains Mono Nerd Font Mono'),
+                 local('JetBrainsMono Nerd Font'), local('JetBrains Mono Nerd Font'),
+                 url('https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.4.0/patched-fonts/JetBrainsMono/Ligatures/Regular/JetBrainsMonoNerdFontMono-Regular.ttf') format('truetype');
+            font-weight: 400;
+            font-style: normal;
+            font-display: swap;
+        }
+        @font-face {
+            font-family: 'Tricky Nerd Mono';
+            src: local('JetBrainsMono Nerd Font Mono Bold'), local('JetBrainsMono Nerd Font Mono'),
+                 local('JetBrainsMono Nerd Font Bold'), local('JetBrainsMono Nerd Font'),
+                 url('https://cdn.jsdelivr.net/gh/ryanoasis/nerd-fonts@v3.4.0/patched-fonts/JetBrainsMono/Ligatures/Bold/JetBrainsMonoNerdFontMono-Bold.ttf') format('truetype');
+            font-weight: 700;
+            font-style: normal;
+            font-display: swap;
+        }
+        :root {
+            --tricky-font: 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono Nerd Font Mono', 'JetBrains Mono', 'Tricky Nerd Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+        }
+        html, body { height: 100%; margin: 0; padding: 0; background: #000000; overflow: hidden; font-family: var(--tricky-font); }
         
         #terminal-container { width: 100vw; height: 100vh; position: relative; background: #000000; }
         #terminal-container.with-bar { height: calc(100vh - 52px); }
@@ -57,7 +81,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             font-size: 11px;
             font-weight: 500;
             border-radius: 2px;
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--tricky-font);
         }
         #add-tab-btn:hover { background: #505050; }
 
@@ -93,7 +117,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             border: 1px solid #666666;
             padding: 6px 10px;
             font-size: 11px;
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--tricky-font);
             border-radius: 2px;
             box-shadow: 0 4px 12px rgba(0,0,0,0.8);
             display: flex;
@@ -127,7 +151,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         .bar-row { display: flex; align-items: center; width: 100%; gap: 8px; }
         #bottom-bar label { font-weight: 700; color: #ffffff; }
         #bottom-bar button {
-            font-family: 'JetBrains Mono', sans-serif;
+            font-family: var(--tricky-font);
             font-size: 11px;
             font-weight: 500;
             background: #3c3c3c;
@@ -191,7 +215,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             background: #111111;
             border: 1px solid #333333;
             color: #ffffff;
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--tricky-font);
             font-size: 11px;
             font-weight: 700;
             padding: 3px 6px;
@@ -204,7 +228,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             cursor: pointer;
             color: #aaaaaa;
             font-size: 11px;
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--tricky-font);
             margin-left: auto;
         }
         .modal-close-btn:hover { color: #ffffff; }
@@ -220,7 +244,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
         .gtk-table th, .gtk-table td { border: 1px solid #333333; padding: 4px 6px; text-align: left; }
         .gtk-table th { background: #2a2a2a; color: #ffffff; font-weight: 700; }
         .action-btn {
-            font-family: 'JetBrains Mono', monospace;
+            font-family: var(--tricky-font);
             font-size: 10px;
             background: #3c3c3c;
             color: #ffffff;
@@ -381,6 +405,8 @@ HTML_PAGE = r"""<!DOCTYPE html>
     <script>
         const terminalContainer = document.getElementById('terminal-container');
         const tabsList = document.getElementById('tabs-list');
+        const TERMINAL_FONT = getComputedStyle(document.documentElement)
+            .getPropertyValue('--tricky-font').trim() || "'JetBrains Mono', monospace";
         let tabs = [];
         let activeTabIndex = -1;
 
@@ -579,7 +605,7 @@ HTML_PAGE = r"""<!DOCTYPE html>
             const term = new Terminal({
                 cursorBlink: true,
                 cursorStyle: 'block',
-                fontFamily: "'JetBrains Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace",
+                fontFamily: TERMINAL_FONT,
                 fontSize: 15,
                 fontWeight: '500',
                 fontWeightBold: '700',
@@ -705,6 +731,11 @@ HTML_PAGE = r"""<!DOCTYPE html>
             }
         }
 
+        // Load the icon font ahead of time so xterm can measure powerline glyphs
+        // (e.g. U+E0B0) correctly on the first paint.
+        if (document.fonts && document.fonts.load) {
+            document.fonts.load('15px "Tricky Nerd Mono"', '\ue0b0').catch(() => {});
+        }
         document.fonts.ready.then(() => sendResize());
         window.addEventListener('resize', () => setTimeout(sendResize, 50));
 

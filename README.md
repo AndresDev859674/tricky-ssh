@@ -54,6 +54,18 @@ Exactly one mode is required.
 
 Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, and `TRICKY_DEBUG=0` quiets request logging.
 
+## Unicode icons (Nerd Font / powerline)
+
+The web terminal prefers an installed Nerd Font and otherwise loads JetBrains Mono Nerd Font (Mono variant) from a CDN. Powerline separators like ``, directory/file icons, and Font Awesome glyphs patched into Nerd Fonts therefore render instead of showing a square. For fully offline use, install a Nerd Font such as `JetBrainsMono Nerd Font Mono` on the client machine.
+
+Sessions are started with a UTF-8 `LANG`/`LC_ALL` and `PYTHONIOENCODING=utf-8`, so prompts can emit those characters and they pass through the PTY unchanged.
+
+```fish
+function fish_prompt
+    printf '%s%s%s  ' (set_color brgreen) (prompt_pwd) (set_color normal)
+end
+```
+
 ## Docker
 
 The included Alpine image installs an OpenSSH server, the web interface, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.

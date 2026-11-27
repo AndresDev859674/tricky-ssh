@@ -20,6 +20,16 @@ def _log(msg):
 env = os.environ.copy()
 env["TERM"] = "xterm-256color"
 env["COLORTERM"] = "truecolor"
+# Force a UTF-8 locale so shells and prompts can emit powerline/Nerd Font glyphs.
+locale = os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
+if "UTF" not in locale.upper().replace("-", ""):
+    env["LANG"] = "C.UTF-8"
+    env["LC_ALL"] = "C.UTF-8"
+else:
+    env["LANG"] = locale
+    env["LC_ALL"] = locale
+env["PYTHONIOENCODING"] = "utf-8"
+env["LESSCHARSET"] = "utf-8"
 env["XDG_RUNTIME_DIR"] = "/tmp/runtime-root"
 env["PULSE_SERVER"] = "unix:/tmp/runtime-root/pulse/native"
 env["fish_greeting"] = ""  # Silence initial fish greeting execution for zero-delay init
