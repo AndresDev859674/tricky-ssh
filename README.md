@@ -96,7 +96,7 @@ Drivers are auto-detected in this order:
 | `TRICKY_AUDIO_RATE` | `44100` | Capture sample rate in Hz. |
 | `TRICKY_AUDIO_CHANNELS` | `2` | Capture channel count. |
 | `TRICKY_AUDIO_BITRATE` | `128k` | MP3 encoder bitrate. |
-| `TRICKY_AUDIO_VOLUME` | `2.5` | Encoder volume filter (kept from the previous implementation). |
+| `TRICKY_AUDIO_VOLUME` | `1.0` | Encoder gain; a limiter prevents clipping at higher values. |
 
 `GET /api/audio/status` reports the active backend, whether capture is running, the connected listener count, and any error:
 

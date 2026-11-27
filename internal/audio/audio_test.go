@@ -3,6 +3,7 @@ package audio
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,6 +25,33 @@ func TestConfigFromEnv(t *testing.T) {
 	t.Setenv("TRICKY_AUDIO_RATE", "not-a-number")
 	if got := ConfigFromEnv().Rate; got != 44100 {
 		t.Fatalf("invalid rate fell back to %d, want 44100", got)
+	}
+
+	t.Setenv("TRICKY_AUDIO_VOLUME", "")
+	if got := ConfigFromEnv().Volume; got != "1.0" {
+		t.Fatalf("default volume = %q, want 1.0", got)
+	}
+}
+
+func TestPipeWireCaptureIsRaw(t *testing.T) {
+	args := pipeWireCaptureArgs(Config{Rate: 48000, Channels: 2}, "35")
+	found := false
+	for i, arg := range args {
+		if arg == "--raw" {
+			found = true
+		}
+		if arg == "--format" && i+1 < len(args) && args[i+1] != "s16" {
+			t.Errorf("format = %q, want s16", args[i+1])
+		}
+	}
+	if !found {
+		t.Fatalf("pw-record args must request raw PCM, got %v", args)
+	}
+
+	encoder := encoderArgs(Config{Volume: "1.0"}, []string{"-f", "s16le"})
+	joined := strings.Join(encoder, " ")
+	if !strings.Contains(joined, "alimiter") {
+		t.Fatalf("encoder must limit to avoid clipping, got %v", encoder)
 	}
 }
 

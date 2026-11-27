@@ -51,7 +51,8 @@ func ConfigFromEnv() Config {
 	}
 	volume := strings.TrimSpace(os.Getenv("TRICKY_AUDIO_VOLUME"))
 	if volume == "" {
-		volume = "2.5"
+		// The old 2.5 gain clipped normal playback and sounded like static.
+		volume = "1.0"
 	}
 	return Config{
 		Backend:  backend,
@@ -220,7 +221,9 @@ func encoderArgs(cfg Config, inputArgs []string) []string {
 	args = append(args,
 		"-acodec", "libmp3lame",
 		"-b:a", cfg.Bitrate,
-		"-af", "volume="+cfg.Volume,
+		// The limiter keeps a user-requested gain from hard-clipping into
+		// crackling distortion.
+		"-af", "volume="+cfg.Volume+",alimiter=limit=0.95:level=false",
 		"-f", "mp3", "-",
 	)
 	return args
@@ -240,6 +243,20 @@ func newEncoder(ctx context.Context, cfg Config, inputArgs []string, label strin
 	return &Pipeline{cmds: []*exec.Cmd{encoder}, stdout: stdout, label: label}, nil
 }
 
+// pipeWireCaptureArgs builds the pw-record command. --raw is essential:
+// without it pw-record wraps the samples in a 24-bit AU container, which the
+// ffmpeg s16le decoder turns into loud hiss/static.
+func pipeWireCaptureArgs(cfg Config, target string) []string {
+	return []string{
+		"--raw",
+		"--target", target,
+		"--format", "s16",
+		"--rate", strconv.Itoa(cfg.Rate),
+		"--channels", strconv.Itoa(cfg.Channels),
+		"-",
+	}
+}
+
 func (*pipewireBackend) Open(ctx context.Context, cfg Config) (*Pipeline, error) {
 	target := cfg.Device
 	if target == "" {
@@ -249,13 +266,7 @@ func (*pipewireBackend) Open(ctx context.Context, cfg Config) (*Pipeline, error)
 		return nil, fmt.Errorf("could not determine the default PipeWire sink; set TRICKY_AUDIO_DEVICE")
 	}
 
-	capture := exec.CommandContext(ctx, "pw-record",
-		"--target", target,
-		"--format", "s16",
-		"--rate", strconv.Itoa(cfg.Rate),
-		"--channels", strconv.Itoa(cfg.Channels),
-		"-",
-	)
+	capture := exec.CommandContext(ctx, "pw-record", pipeWireCaptureArgs(cfg, target)...)
 	capture.Stderr = io.Discard
 	captureOut, err := capture.StdoutPipe()
 	if err != nil {
