@@ -145,12 +145,35 @@ func systemStats() systemStatsPayload {
 	if memUsed < 0 {
 		memUsed = 0
 	}
+	if cgroupMem, ok := cgroupMemoryStats(memTotal); ok {
+		memUsed = cgroupMem.used
+		memTotal = cgroupMem.total
+		memAvail = cgroupMem.avail
+		memFree = cgroupMem.free
+	}
+
 	diskTotal, diskFree := statfsGB("/", 1)
 	diskUsed := roundTo(diskTotal-diskFree, 1)
+	if inContainer() {
+		// statfs describes the host filesystem; count this container's files
+		// instead so the badge reflects what the session can actually affect.
+		if used, ok := containerDiskUsageGB("/"); ok {
+			diskUsed = used
+			if diskUsed > diskTotal {
+				diskUsed = diskTotal
+			}
+		}
+	}
 	if diskUsed < 0 {
 		diskUsed = 0
 	}
-	loads, cpuPct, cpus := loadAverage()
+
+	loads, hostCPU, hostCPUs := loadAverage()
+	cpuPct, cpus := hostCPU, hostCPUs
+	if cgroupCPU, cpuCount, ok := cgroupCPUSample(); ok {
+		cpuPct = cgroupCPU
+		cpus = cpuCount
+	}
 	return systemStatsPayload{
 		CPU:        cpuPct,
 		CPUCount:   cpus,

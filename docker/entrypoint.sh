@@ -55,6 +55,12 @@ if [ -n "${TRICKY_BLOCK_MINING:-}" ]; then
     BLOCK_MINING=$(parse_bool "$TRICKY_BLOCK_MINING" TRICKY_BLOCK_MINING)
 fi
 
+# The COMPLETE image ships zsh + Starship; use the same shell for non-root users.
+LOGIN_SHELL=/bin/sh
+if [ "${COMPLETE:-0}" = "1" ] && [ -x /bin/zsh ]; then
+    LOGIN_SHELL=/bin/zsh
+fi
+
 if [ "$PASSWORD" = "tricky" ]; then
     printf 'warning: using default SSH password "tricky"; set SSH_PASSWORD to override\n' >&2
 fi
@@ -76,16 +82,20 @@ if [ "$NO_ROOT" = "1" ]; then
         exit 2
     fi
     if ! id "$SSH_USER" >/dev/null 2>&1; then
-        adduser -D -s /bin/sh "$SSH_USER" >/dev/null 2>&1 || {
+        adduser -D -s "$LOGIN_SHELL" "$SSH_USER" >/dev/null 2>&1 || {
             printf 'error: could not create SSH user %s\n' "$SSH_USER" >&2
             exit 1
         }
+    fi
+    if [ "$LOGIN_SHELL" = /bin/zsh ]; then
+        sed -i "s@^\\($SSH_USER:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*\\).*@\\1:$LOGIN_SHELL@" /etc/passwd
     fi
 
     HOME_DIR="$(getent passwd "$SSH_USER" | cut -d: -f6)"
     [ -n "$HOME_DIR" ] || HOME_DIR="/home/$SSH_USER"
     KEY_PATH="${TRICKY_SSH_KEY:-/workspace/tricky-ssh_ed25519}"
-    mkdir -p "$HOME_DIR/.ssh"
+    # Starship writes its preset here; without the directory zsh prints an error.
+    mkdir -p "$HOME_DIR/.ssh" "$HOME_DIR/.config"
     if [ -n "${TRICKY_SSH_PUBLIC_KEY:-}" ]; then
         printf '%s\n' "$TRICKY_SSH_PUBLIC_KEY" > "$HOME_DIR/.ssh/authorized_keys"
     elif [ -f "$KEY_PATH.pub" ]; then
@@ -98,12 +108,16 @@ if [ "$NO_ROOT" = "1" ]; then
         cat "$KEY_PATH.pub" > "$HOME_DIR/.ssh/authorized_keys"
     fi
     chmod 600 "$KEY_PATH"
-    # adduser -D leaves the account locked; key auth needs an unlocked account.
-    passwd -u "$SSH_USER" >/dev/null 2>&1 || true
-    chown -R "$SSH_USER" "$HOME_DIR/.ssh"
+    # adduser -D leaves the account locked. Give it the configured password so
+    # key auth works and sudo can prompt for a password that actually works.
+    printf '%s:%s\n' "$SSH_USER" "$PASSWORD" | chpasswd
+    adduser "$SSH_USER" wheel >/dev/null 2>&1 || true
+    printf '%%wheel ALL=(ALL:ALL) ALL\n' > /etc/sudoers.d/tricky-ssh
+    chmod 0440 /etc/sudoers.d/tricky-ssh
+    chown -R "$SSH_USER" "$HOME_DIR/.ssh" "$HOME_DIR/.config"
     chmod 700 "$HOME_DIR/.ssh"
     chmod 600 "$HOME_DIR/.ssh/authorized_keys"
-    printf 'SSH user: %s (key: %s)\n' "$SSH_USER" "$KEY_PATH"
+    printf 'SSH user: %s (key: %s, shell: %s)\n' "$SSH_USER" "$KEY_PATH" "$LOGIN_SHELL"
 else
     SSH_USER="${SSH_USER:-root}"
 fi
@@ -119,8 +133,9 @@ if [ -f /etc/ssh/sshd_config ]; then
         -e "s/^[[:space:]]*#*[[:space:]]*PermitRootLogin.*/PermitRootLogin $ROOT_LOGIN/" \
         -e "s/^[[:space:]]*#*[[:space:]]*PasswordAuthentication.*/PasswordAuthentication $PASS_AUTH/" \
         -e "s/^[[:space:]]*#*[[:space:]]*KbdInteractiveAuthentication.*/KbdInteractiveAuthentication $PASS_AUTH/" \
+        -e 's/^[[:space:]]*#*[[:space:]]*PrintMotd.*/PrintMotd yes/' \
         /etc/ssh/sshd_config
-    printf '\nPermitRootLogin %s\nPasswordAuthentication %s\nKbdInteractiveAuthentication %s\n' \
+    printf '\nPermitRootLogin %s\nPasswordAuthentication %s\nKbdInteractiveAuthentication %s\nPrintMotd yes\n' \
         "$ROOT_LOGIN" "$PASS_AUTH" "$PASS_AUTH" >> /etc/ssh/sshd_config
     if [ "$BLOCK_MINING" = "1" ]; then
         # sshd enforces what the OpenSSH client cannot express portably.

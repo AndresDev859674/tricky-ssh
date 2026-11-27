@@ -137,7 +137,11 @@ docker compose up --build
 
 Open `http://localhost:8000`. With the default `TRICKY_SECURE=1`, the container disables root SSH, creates a non-root user (`tricky` by default), generates an Ed25519 key at `/workspace/tricky-ssh_ed25519`, and connects the web terminal with that key. Password authentication remains enabled by default; set `TRICKY_PASS_AUTH=no` to require the key. The container's SSH server is mapped to host port `2222`, but root login is refused. To use the old `root`/password setup, set `TRICKY_SECURE=0` and `SSH_PASSWORD` to a strong value.
 
-Pass `COMPLETE=1` at build time for the full interactive image: root logs in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
+The non-root account is added to `wheel` and given `SSH_PASSWORD` as its password, so `sudo <command>` works from the web terminal. sshd prints a short "avoid root" warning from `/etc/motd` at login; edit that file inside the container to change it.
+
+The CPU, RAM and DISK badges are cgroup/container-aware: inside Docker they report the container's CPU quota and usage, memory limit and usage, and the size of its own root filesystem instead of the host's numbers. When no limit is configured, the host total is used as the capacity.
+
+Pass `COMPLETE=1` at build time for the full interactive image: both root and the non-root user log in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
 
 ```sh
 COMPLETE=1 docker compose up --build
@@ -163,12 +167,12 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 | --- | --- | --- |
 | `TRICKY_MODE` | `public` | `--private`, `--network`, `--public`, or `--cloudflared` used when no arguments are passed to the container. |
 | `TRICKY_SSH_SERVER` | `localhost:22` | SSH target for the web terminal. |
-| `SSH_PASSWORD` | `tricky` | Password for the container's `root` SSH account. |
+| `SSH_PASSWORD` | `tricky` | Password for the container's `root` account and for `sudo` as the non-root SSH user. |
 | `TRICKY_PORT` | `8000` | Web interface port inside the container. |
 | `TRICKY_WORKSPACE` | `/workspace` | Session starting directory. |
 | `TRICKY_NETWORK_HOST` | detected address | Bind address used by `TRICKY_MODE=network` (the container's own address by default). |
 | `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
-| `TRICKY_SECURE` | `1` | Enables key-only, non-root, fail2ban, and mining protection; set to `0` for legacy behavior. |
+| `TRICKY_SECURE` | `1` | Enables non-root, fail2ban, and mining protection; set to `0` for legacy behavior. |
 | `TRICKY_PASS_AUTH` | `yes` | `yes` or `no`; set to `no` to require key-based SSH authentication. |
 | `TRICKY_NO_ROOT` | derived from `TRICKY_SECURE` | Set to `1` to refuse root SSH access. |
 | `TRICKY_FAIL2BAN` | derived from `TRICKY_SECURE` | Set to `0` to skip the local `sshd` jail. |

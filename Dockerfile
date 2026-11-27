@@ -123,6 +123,16 @@ RUN mkdir -p /etc/fish/conf.d \
        'alias r-shell="tricky-ssh --r-shell"' \
        > /etc/fish/conf.d/tricky_aliases.fish
 
+# sshd prints this after login; edit /etc/motd in a running container to
+# customize the warning (the entrypoint enables PrintMotd explicitly).
+RUN printf '%s\n' \
+      'Welcome to tricky-ssh-server.' \
+      '' \
+      'It is best not to use the root account on tricky-ssh-server.' \
+      'Sign in as a regular user and use sudo for administrative commands.' \
+      'You may change this message by editing /etc/motd.' \
+      > /etc/motd
+
 # In COMPLETE images root logs in through zsh with Starship and the same
 # convenience aliases. /etc/skel gives any later user the same prompt.
 RUN if [ "$COMPLETE" = "1" ]; then \
@@ -134,8 +144,9 @@ RUN if [ "$COMPLETE" = "1" ]; then \
           'export HISTSIZE=10000' \
           'export SAVEHIST=10000' \
           'setopt SHARE_HISTORY' \
+          'mkdir -p "$HOME/.config"' \
+          '[ -f "$HOME/.config/starship.toml" ] || starship preset jetpack -o "$HOME/.config/starship.toml" >/dev/null 2>&1 || true' \
           'eval "$(starship init zsh)"' \
-          'eval "$(starship preset jetpack -o ~/.config/starship.toml)"' \
           '[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ] && source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh' \
           '[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh' \
           'alias reboot="tricky-ssh --reboot"' \
