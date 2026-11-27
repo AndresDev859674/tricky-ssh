@@ -14,6 +14,10 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh-server 
 
 FROM alpine:latest
 
+# Set COMPLETE=1 at build time to include the full shell/tool bundle.
+ARG COMPLETE=0
+ENV COMPLETE=${COMPLETE}
+
 ENV TRICKY_MODE=public \
     TRICKY_SSH_SERVER=localhost:22 \
     TRICKY_PORT=8000 \
@@ -70,6 +74,18 @@ RUN apk add --no-cache \
       wireplumber \
     || echo "Warning: PipeWire packages could not be installed; audio will use PulseAudio/ALSA" >&2
 
+# COMPLETE=1 adds a full zsh-based interactive environment. Starship is the
+# prompt; optional helpers are installed individually so one package being
+# unavailable on an Alpine release does not skip the rest of the bundle.
+RUN if [ "$COMPLETE" = "1" ]; then \
+      apk add --no-cache zsh starship; \
+      for pkg in zsh-autosuggestions zsh-syntax-highlighting fzf fd ripgrep \
+                 bat eza lazygit micro; do \
+        apk add --no-cache "$pkg" \
+          || echo "Warning: COMPLETE package $pkg could not be installed" >&2; \
+      done; \
+    fi
+
 COPY --from=builder /out/tricky-ssh-server /usr/local/bin/tricky-ssh-server
 COPY --from=builder /out/tricky-ssh /usr/local/bin/tricky-ssh
 
@@ -79,6 +95,28 @@ RUN mkdir -p /etc/fish/conf.d \
        'alias shutdown="tricky-ssh --shutdown"' \
        'alias r-shell="tricky-ssh --r-shell"' \
        > /etc/fish/conf.d/tricky_aliases.fish
+
+# In COMPLETE images root logs in through zsh with Starship and the same
+# convenience aliases. /etc/skel gives any later user the same prompt.
+RUN if [ "$COMPLETE" = "1" ]; then \
+      mkdir -p /etc/skel; \
+      for rc in /root/.zshrc /etc/skel/.zshrc; do \
+        printf '%s\n' \
+          '# tricky-ssh COMPLETE shell' \
+          'export HISTFILE="$HOME/.zsh_history"' \
+          'export HISTSIZE=10000' \
+          'export SAVEHIST=10000' \
+          'setopt SHARE_HISTORY' \
+          'eval "$(starship init zsh)"' \
+          '[ -f /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ] && source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh' \
+          '[ -f /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh ] && source /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh' \
+          'alias reboot="tricky-ssh --reboot"' \
+          'alias shutdown="tricky-ssh --shutdown"' \
+          'alias r-shell="tricky-ssh --r-shell"' \
+          > "$rc"; \
+      done; \
+      sed -i 's#^\(root:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:\).*$#\1/usr/bin/zsh#' /etc/passwd; \
+    fi
 
 COPY docker/entrypoint.sh /usr/local/bin/tricky-entrypoint
 RUN chmod +x /usr/local/bin/tricky-entrypoint \

@@ -145,7 +145,44 @@ func commandOutput(ctx context.Context, name string, args ...string) string {
 	return string(out)
 }
 
-// defaultPipeWireSink parses the starred sink id from `wpctl status`.
+func quotedField(line string) string {
+	start := strings.IndexByte(line, '"')
+	if start < 0 {
+		return ""
+	}
+	rest := line[start+1:]
+	end := strings.IndexByte(rest, '"')
+	if end < 0 {
+		return ""
+	}
+	return rest[:end]
+}
+
+// pipeWireTarget converts a wpctl node id into a target that pw-record
+// understands. --target takes the object serial (or node name), NOT the id
+// printed by wpctl; passing the id silently selects a different node such as
+// a microphone, which sounds like static.
+func pipeWireTarget(ctx context.Context, id string) string {
+	info := commandOutput(ctx, "pw-cli", "info", id)
+	for _, line := range strings.Split(info, "\n") {
+		if strings.Contains(line, "object.serial") {
+			if serial := quotedField(line); serial != "" {
+				return serial
+			}
+		}
+	}
+	for _, line := range strings.Split(info, "\n") {
+		if strings.Contains(line, "node.name") {
+			if name := quotedField(line); name != "" {
+				return name
+			}
+		}
+	}
+	return ""
+}
+
+// defaultPipeWireSink resolves the starred sink in `wpctl status` to a
+// pw-record target. An empty result means PipeWire cannot be used safely.
 func defaultPipeWireSink(ctx context.Context) string {
 	status := commandOutput(ctx, "wpctl", "status")
 	if status == "" {
@@ -159,10 +196,10 @@ func defaultPipeWireSink(ctx context.Context) string {
 		section = section[:index]
 	}
 	match := defaultSinkPattern.FindStringSubmatch(section)
-	if len(match) == 2 {
-		return match[1]
+	if len(match) != 2 {
+		return ""
 	}
-	return ""
+	return pipeWireTarget(ctx, match[1])
 }
 
 func pulseSources(ctx context.Context) []string {
@@ -257,11 +294,23 @@ func pipeWireCaptureArgs(cfg Config, target string) []string {
 	}
 }
 
-func (*pipewireBackend) Open(ctx context.Context, cfg Config) (*Pipeline, error) {
-	target := cfg.Device
-	if target == "" {
-		target = defaultPipeWireSink(ctx)
+// pipeWireDevice accepts a serial, a node name, or a wpctl node id and
+// normalizes numeric node ids to the serial pw-record expects.
+func pipeWireDevice(ctx context.Context, cfg Config) string {
+	device := strings.TrimSpace(cfg.Device)
+	if device == "" {
+		return defaultPipeWireSink(ctx)
 	}
+	if _, err := strconv.Atoi(device); err == nil {
+		if resolved := pipeWireTarget(ctx, device); resolved != "" {
+			return resolved
+		}
+	}
+	return device
+}
+
+func (*pipewireBackend) Open(ctx context.Context, cfg Config) (*Pipeline, error) {
+	target := pipeWireDevice(ctx, cfg)
 	if target == "" {
 		return nil, fmt.Errorf("could not determine the default PipeWire sink; set TRICKY_AUDIO_DEVICE")
 	}

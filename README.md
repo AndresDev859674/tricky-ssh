@@ -92,7 +92,7 @@ Drivers are auto-detected in this order:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TRICKY_AUDIO_BACKEND` | `auto` | `auto`, `pipewire`, `pulse`, `alsa`, or `off`. |
-| `TRICKY_AUDIO_DEVICE` | default sink | PipeWire node id/name, PulseAudio source, or ALSA device. |
+| `TRICKY_AUDIO_DEVICE` | default sink | PipeWire object serial or node name (a numeric `wpctl status` id is resolved to the right target automatically), PulseAudio source, or ALSA device. |
 | `TRICKY_AUDIO_RATE` | `44100` | Capture sample rate in Hz. |
 | `TRICKY_AUDIO_CHANNELS` | `2` | Capture channel count. |
 | `TRICKY_AUDIO_BITRATE` | `128k` | MP3 encoder bitrate. |
@@ -115,6 +115,14 @@ docker compose up --build
 ```
 
 Open `http://localhost:8000`. The container's SSH server is mapped to host port `2222` (`root` / password `tricky` by default — change it).
+
+Pass `COMPLETE=1` at build time for the full interactive image: root logs in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
+
+```sh
+COMPLETE=1 docker compose up --build
+# or
+docker build --build-arg COMPLETE=1 -t tricky-ssh-complete .
+```
 
 To build and run without Compose:
 

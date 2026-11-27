@@ -1,6 +1,9 @@
 services:
   tricky-ssh:
-    build: .
+    build:
+      context: .
+      args:
+        COMPLETE: ${COMPLETE:-0}
     image: tricky-ssh:latest
     container_name: tricky-ssh
     restart: unless-stopped

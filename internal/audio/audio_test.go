@@ -33,6 +33,32 @@ func TestConfigFromEnv(t *testing.T) {
 	}
 }
 
+func TestDefaultPipeWireSinkResolvesTarget(t *testing.T) {
+	dir := t.TempDir()
+	writeScript := func(name, body string) {
+		if err := os.WriteFile(dir+"/"+name, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeScript("wpctl", "printf '%s\\n' 'Sinks:' ' *   35. Test Sink' 'Sources:' ' *   64. Test Source'\n")
+	writeScript("pw-cli", "printf '%s\\n' '*  object.serial = \"65\"' '*  node.name = \"test.sink\"'\n")
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+
+	if got := defaultPipeWireSink(context.Background()); got != "65" {
+		t.Fatalf("target = %q, want the object serial 65 (a pwctl node id would capture the mic)", got)
+	}
+
+	writeScript("pw-cli", "printf '%s\\n' '*  node.name = \"test.sink\"'\n")
+	if got := defaultPipeWireSink(context.Background()); got != "test.sink" {
+		t.Fatalf("target fallback = %q, want the node name", got)
+	}
+
+	writeScript("pw-cli", "printf '%s\\n' '*  object.serial = \"65\"' '*  node.name = \"test.sink\"'\n")
+	if got := pipeWireDevice(context.Background(), Config{Device: "35"}); got != "65" {
+		t.Fatalf("explicit wpctl id resolved to %q, want 65", got)
+	}
+}
+
 func TestPipeWireCaptureIsRaw(t *testing.T) {
 	args := pipeWireCaptureArgs(Config{Rate: 48000, Channels: 2}, "35")
 	found := false
