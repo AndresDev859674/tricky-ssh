@@ -7,7 +7,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"tricky-ssh/internal/security"
 )
+
+func TestSessionMiningMatchBlocksOnce(t *testing.T) {
+	s := &session{sid: "mining-test", guard: security.NewMiningGuard()}
+	if match := s.miningMatch([]byte("xmrig -o pool.minexmr.com:4444")); match == "" {
+		t.Fatal("expected a mining match")
+	}
+	if match := s.miningMatch([]byte("stratum+tcp://xmr.pool.example:3333")); match != "" {
+		t.Fatalf("expected only the first match to be reported, got %q", match)
+	}
+}
 
 func TestIncrementalDecoder(t *testing.T) {
 	decoder := &incrementalDecoder{}

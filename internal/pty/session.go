@@ -2,6 +2,7 @@ package pty
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -11,6 +12,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/creack/pty"
+
+	"tricky-ssh/internal/security"
 )
 
 type readResult struct {
@@ -72,6 +75,10 @@ type session struct {
 	output chan readResult
 	done   chan struct{}
 	exited chan struct{}
+
+	guard     *security.MiningGuard
+	blocked   bool
+	inputTail []byte
 }
 
 func clamp(v, min, max int) int {
@@ -131,6 +138,9 @@ func newSession(sid string, target *SSHTarget, cols, rows int, workspace string,
 		output:     make(chan readResult, 256),
 		done:       make(chan struct{}),
 		exited:     make(chan struct{}),
+	}
+	if target != nil && target.BlockMining {
+		s.guard = security.NewMiningGuard()
 	}
 	go s.pump()
 	go func() {
@@ -253,6 +263,10 @@ drain:
 	if reachedEOF {
 		text += s.finishDecoder()
 	}
+	if match := s.miningMatch([]byte(text)); match != "" {
+		text += string(s.miningWarning(match))
+		go s.Destroy()
+	}
 	return text, false
 }
 
@@ -268,6 +282,41 @@ func (s *session) finishDecoder() string {
 	return s.decoder.Final()
 }
 
+func (s *session) recordInput(data []byte) []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.inputTail = append(s.inputTail, data...)
+	if len(s.inputTail) > 512 {
+		s.inputTail = s.inputTail[len(s.inputTail)-512:]
+	}
+	return append([]byte(nil), s.inputTail...)
+}
+
+// miningMatch inspects session data and returns the indicator that triggered a
+// block. Only the first match per session is reported.
+func (s *session) miningMatch(data []byte) string {
+	if s.guard == nil {
+		return ""
+	}
+	match, ok := s.guard.Inspect(data)
+	if !ok {
+		return ""
+	}
+	s.mu.Lock()
+	if s.blocked {
+		s.mu.Unlock()
+		return ""
+	}
+	s.blocked = true
+	s.mu.Unlock()
+	logf("blocked suspected cryptomining sid=%s match=%q", s.sid, match)
+	return match
+}
+
+func (s *session) miningWarning(match string) []byte {
+	return []byte(fmt.Sprintf("\r\n[tricky-ssh] blocked suspected cryptomining traffic (%s); session terminated.\r\n", match))
+}
+
 func (s *session) WriteInput(data []byte) bool {
 	s.mu.Lock()
 	fd := s.master
@@ -275,6 +324,11 @@ func (s *session) WriteInput(data []byte) bool {
 	s.mu.Unlock()
 	if fd == nil || !running {
 		return false
+	}
+	if match := s.miningMatch(s.recordInput(data)); match != "" {
+		s.push(readResult{data: s.miningWarning(match)})
+		go s.Destroy()
+		return true
 	}
 	for len(data) > 0 {
 		n, err := fd.Write(data)

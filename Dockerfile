@@ -23,7 +23,12 @@ ENV TRICKY_MODE=public \
     TRICKY_PORT=8000 \
     TRICKY_WORKSPACE=/workspace \
     SSH_PASSWORD=tricky \
-    TRICKY_SSH_OPTS=StrictHostKeyChecking=accept-new
+    TRICKY_SSH_OPTS=StrictHostKeyChecking=accept-new \
+    TRICKY_SECURE=1 \
+    TRICKY_PROXY="" \
+    TRICKY_PROXY_URL="" \
+    TRICKY_FAIL2BAN_LOG=/var/log/messages \
+    TRICKY_FAIL2BAN_CONFIG=""
 
 WORKDIR /app
 
@@ -66,6 +71,9 @@ RUN apk add --no-cache \
       pulseaudio \
       pulseaudio-utils \
       alsa-utils \
+      fail2ban \
+      tor \
+      iptables \
     || echo "Warning: some optional packages could not be installed" >&2
 
 # PipeWire driver for the shared audio layer. Containers normally have no

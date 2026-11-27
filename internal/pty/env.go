@@ -27,6 +27,9 @@ type SSHTarget struct {
 	User    string
 	Key     string
 	Options []string
+
+	// BlockMining enables detection of cryptomining traffic in PTY sessions.
+	BlockMining bool
 }
 
 func (t *SSHTarget) String() string {

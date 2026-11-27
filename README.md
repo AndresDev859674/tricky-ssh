@@ -11,11 +11,13 @@ Tricky-ssh opens an OpenSSH connection inside a browser terminal, so you work on
 
 The web server, PTY manager, and companion CLI are written in Go; no Python runtime is required.
 
+tricky-ssh can also serve as a frontend and backend for the OpenSSH infrastructure.
+
 ## Requirements
 
 - Go 1.27+ to build from source (or use the Docker image, which ships prebuilt binaries)
 - An OpenSSH client (`ssh`) and a reachable SSH server, or the Docker image below, which runs its own server
-- Optional tools: `tar` for folder downloads, `ps` for the process list, and `ffmpeg` plus PipeWire (`pw-record`/`wpctl`), PulseAudio (`pactl`), or ALSA for live audio
+- Optional tools: `tar` for folder downloads, `ps` for the process list, `ffmpeg` plus PipeWire (`pw-record`/`wpctl`), PulseAudio (`pactl`), or ALSA for live audio, `fail2ban` for the local jail, and `tor` for `--proxy onion`
 
 ## Build
 
@@ -67,10 +69,20 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 | `--ssh-key PATH` | Private key to pass to `ssh -i` (`TRICKY_SSH_KEY`). |
 | `--ssh-opt OPTION` | Extra OpenSSH `-o` option, repeatable (`TRICKY_SSH_OPTS`), e.g. `StrictHostKeyChecking=accept-new`. |
 | `--port PORT` | Web server port (default `8000`, or `TRICKY_PORT`/`PORT`). |
+| `--secure[=BOOL]` | Master switch for the security options below. Enabled by default; `--secure=false` restores the legacy permissive behavior. |
+| `--pass-auth yes\|no` | Set SSH password authentication. Also available as `--password-authentication`. Defaults to `no` under `--secure`. |
+| `--no-root` | Refuse to connect as `root`; sets `PermitRootLogin no` in the bundled container. Enabled under `--secure`. |
+| `--fail2ban[=BOOL]` | Start a local `sshd` fail2ban jail when fail2ban is installed; skipped silently when it is not. Enabled under `--secure`. |
+| `--block-mining[=BOOL]` | Block cryptomining traffic (Monero miners in particular), disable SSH forwarding/agent forwarding, and terminate matching sessions. Enabled under `--secure`. |
+| `--proxy onion\|custom` | Bind the web UI to loopback and publish it through Tor (`onion`) or a user-supplied tunnel URL (`custom`). |
 
 Exactly one mode and `--ssh-server` are required.
 
-Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, `TRICKY_DEBUG=0` quiets request logging, `TRICKY_CLOUDFLARED_BIN` selects a custom cloudflared executable, and `TRICKY_CLOUDFLARED_ARGS` appends extra arguments to `cloudflared tunnel`.
+With the default `--secure`, tricky-ssh only allows key-based, non-root SSH: password and keyboard-interactive authentication are disabled on the client, root is rejected, forwarding is blocked, and known mining pools/commands are refused in terminal sessions. Use `--secure=false` if you intentionally need password or root access.
+
+`--proxy onion` requires the `tor` binary and prints an `http://<name>.onion` address; `--proxy custom` requires `TRICKY_PROXY_URL` and only displays the URL you already configured. In both cases the origin web server is bound to `127.0.0.1` so it cannot be reached directly.
+
+Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, `TRICKY_DEBUG=0` quiets request logging, `TRICKY_CLOUDFLARED_BIN` selects a custom cloudflared executable, and `TRICKY_CLOUDFLARED_ARGS` appends extra arguments to `cloudflared tunnel`. Security defaults can also be set with `TRICKY_SECURE`, `TRICKY_PASS_AUTH`, `TRICKY_NO_ROOT`, `TRICKY_FAIL2BAN`, and `TRICKY_BLOCK_MINING`; `TRICKY_PROXY` and `TRICKY_PROXY_URL` mirror `--proxy`.
 
 ## Unicode icons (Nerd Font / powerline)
 
@@ -117,13 +129,13 @@ Set `TRICKY_AUDIO_BACKEND=off` to disable the audio layer entirely.
 
 ## Docker
 
-The included Alpine image installs an OpenSSH server, the web interface, Cloudflared, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
+The included Alpine image installs an OpenSSH server, the web interface, Cloudflared, Tor, fail2ban, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
 
 ```sh
 docker compose up --build
 ```
 
-Open `http://localhost:8000`. The container's SSH server is mapped to host port `2222` (`root` / password `tricky` by default — change it).
+Open `http://localhost:8000`. With the default `TRICKY_SECURE=1`, the container disables password/root SSH, creates a non-root user (`tricky` by default), generates an Ed25519 key at `/workspace/tricky-ssh_ed25519`, and connects the web terminal with that key. The container's SSH server is still mapped to host port `2222`, but root login is refused. To use the old `root`/password setup, set `TRICKY_SECURE=0` and `SSH_PASSWORD` to a strong value.
 
 Pass `COMPLETE=1` at build time for the full interactive image: root logs in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
 
@@ -139,10 +151,11 @@ To build and run without Compose:
 docker build -t tricky-ssh .
 docker run -d --name tricky-ssh \
   -p 8000:8000 -p 2222:22 \
-  -e SSH_PASSWORD='choose-a-password' \
   -e TRICKY_SSH_SERVER='localhost:22' \
   tricky-ssh
 ```
+
+The generated private key is written to `/workspace/tricky-ssh_ed25519` inside the container; mount `/workspace` to persist it. Alternatively, supply `TRICKY_SSH_PUBLIC_KEY` and mount your own private key at `TRICKY_SSH_KEY`.
 
 To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER` to that host. Mount a directory at `/workspace` (or set `TRICKY_WORKSPACE`) to keep session files outside the container.
 
@@ -155,6 +168,15 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 | `TRICKY_WORKSPACE` | `/workspace` | Session starting directory. |
 | `TRICKY_NETWORK_HOST` | detected address | Bind address used by `TRICKY_MODE=network` (the container's own address by default). |
 | `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
+| `TRICKY_SECURE` | `1` | Enables key-only, non-root, fail2ban, and mining protection; set to `0` for legacy behavior. |
+| `TRICKY_PASS_AUTH` | derived from `TRICKY_SECURE` | `yes` or `no`; overrides SSH password authentication. |
+| `TRICKY_NO_ROOT` | derived from `TRICKY_SECURE` | Set to `1` to refuse root SSH access. |
+| `TRICKY_FAIL2BAN` | derived from `TRICKY_SECURE` | Set to `0` to skip the local `sshd` jail. |
+| `TRICKY_BLOCK_MINING` | derived from `TRICKY_SECURE` | Set to `0` to allow forwarding and mining traffic. |
+| `TRICKY_FAIL2BAN_LOG` | `/var/log/messages` | Auth log watched by the fail2ban jail (busybox syslogd's default in the image). |
+| `TRICKY_SSH_PUBLIC_KEY` | empty | Public key authorized for the generated non-root user instead of the generated key pair. |
+| `TRICKY_PROXY` | empty | `onion` to publish the web UI over Tor, or `custom` to use `TRICKY_PROXY_URL`. |
+| `TRICKY_PROXY_URL` | empty | URL shown when `TRICKY_PROXY=custom`. |
 | `TRICKY_CLOUDFLARED_BIN` | `cloudflared` | Cloudflared executable used by `TRICKY_MODE=cloudflared`. |
 | `TRICKY_CLOUDFLARED_ARGS` | empty | Extra arguments appended to `cloudflared tunnel` (shell-style quoting is supported). |
 
@@ -172,6 +194,18 @@ docker run -d --name tricky-ssh \
 ```
 
 The generated `trycloudflare.com` URL is printed in `docker logs tricky-ssh`.
+
+For a Tor onion service instead:
+
+```sh
+docker run -d --name tricky-ssh \
+  -p 2222:22 \
+  -e TRICKY_PROXY=onion \
+  -e TRICKY_SSH_SERVER='localhost:22' \
+  tricky-ssh
+```
+
+The `http://<name>.onion` address is printed in `docker logs tricky-ssh`. The web interface is bound to loopback inside the container; publish port `8000` only if you also need direct LAN access.
 
 To stream the **host's** audio, mount its PipeWire socket into the runtime directory the image uses:
 
@@ -201,10 +235,16 @@ make build
 
 ## Security
 
-- The web terminal runs with the privileges of the SSH user you connect as. Do not expose `--public` directly to the internet; put it behind a VPN or an authenticated reverse proxy.
+- `--secure` is enabled by default: SSH password and keyboard-interactive authentication are disabled, root is refused, agent/X11/TCP forwarding is blocked, and terminal traffic matching common Monero/mining indicators is terminated. In Docker, `sshd` is configured with `PasswordAuthentication no` and `PermitRootLogin no`.
+- `--pass-auth no` adds `PasswordAuthentication=no` and `KbdInteractiveAuthentication=no` to the SSH client; supply `--ssh-key` or use an SSH agent. In Docker the same setting is applied to `sshd_config`.
+- `--no-root` rejects a `root` SSH target or `--ssh-user root` before any session starts. In Docker, it also disables root login in `sshd_config`.
+- `--fail2ban` starts a local `sshd` jail when `fail2ban-client`/`fail2ban-server` are installed. It writes a managed jail to `/etc/fail2ban/jail.d/tricky-ssh.conf` and skips cleanly if the package is missing. Kernel-level banning still needs a working firewall (the Docker image installs `iptables`; Docker may require `NET_ADMIN` for bans to apply).
+- `--block-mining` blocks known mining pools (for example `pool.minexmr.com`, `moneroocean.stream`), `stratum+tcp://` URLs, common miner binaries, and mining ports used with pool keywords. Matching input or output is logged and the session is terminated.
+- `--proxy onion` is the recommended way to reach the web UI from outside your machine: Tor publishes a hidden service and the origin only listens on loopback. `--proxy custom` does the same for a tunnel you configured via `TRICKY_PROXY_URL`.
+- The web terminal still runs with the privileges of the SSH user you connect as. Do not expose `--public` directly to the internet; put it behind a VPN or an authenticated reverse proxy.
 - `--network` limits the listener to your LAN/home address, but anyone on that network can still open the page.
-- Change the default Docker SSH password, or use key authentication on an external server.
-- `--private` is the safest mode when the interface is only used from the same machine.
+- `--secure=false` restores the previous permissive behavior. If you use it, change the default Docker SSH password and keep the interface on a trusted network.
+- `--private` is the safest listener mode when the interface is only used from the same machine.
 
 ## Contrib
 

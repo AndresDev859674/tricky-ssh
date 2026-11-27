@@ -22,6 +22,7 @@ import (
 
 	"tricky-ssh/internal/audio"
 	"tricky-ssh/internal/pty"
+	"tricky-ssh/internal/security"
 	"tricky-ssh/internal/server"
 	"tricky-ssh/web"
 )
@@ -35,6 +36,37 @@ func (s *stringList) Set(value string) error {
 	return nil
 }
 
+// trackedValue records whether a flag was supplied explicitly so --secure can
+// supply defaults without overwriting a user's explicit choices.
+type trackedString struct {
+	value string
+	set   bool
+}
+
+func (s *trackedString) String() string { return s.value }
+func (s *trackedString) Set(value string) error {
+	s.value = value
+	s.set = true
+	return nil
+}
+
+type trackedBool struct {
+	value bool
+	set   bool
+}
+
+func (b *trackedBool) String() string   { return strconv.FormatBool(b.value) }
+func (b *trackedBool) IsBoolFlag() bool { return true }
+func (b *trackedBool) Set(value string) error {
+	parsed, err := parseBoolValue(value)
+	if err != nil {
+		return err
+	}
+	b.value = parsed
+	b.set = true
+	return nil
+}
+
 type options struct {
 	private     bool
 	network     bool
@@ -45,6 +77,13 @@ type options struct {
 	sshKey      string
 	sshOpts     stringList
 	port        int
+
+	secure      trackedBool
+	passAuth    trackedString
+	noRoot      trackedBool
+	fail2ban    trackedBool
+	blockMining trackedBool
+	proxy       trackedString
 }
 
 func printUsage(out io.Writer) {
@@ -62,6 +101,15 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  --ssh-opt OPTION      extra ssh -o option, repeatable")
 	fmt.Fprintln(out, "  --port PORT           web server port")
 	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Security options (defaults follow --secure, which is enabled by default):")
+	fmt.Fprintln(out, "  --secure[=BOOL]       master switch for the hardening options below")
+	fmt.Fprintln(out, "  --pass-auth yes|no    allow or disable SSH password authentication")
+	fmt.Fprintln(out, "  --password-authentication yes|no   alias for --pass-auth")
+	fmt.Fprintln(out, "  --no-root             refuse to log in as root (also sets PermitRootLogin no)")
+	fmt.Fprintln(out, "  --fail2ban[=BOOL]     start a local sshd fail2ban jail when fail2ban is installed")
+	fmt.Fprintln(out, "  --block-mining[=BOOL] block cryptomining traffic and SSH forwarding in sessions")
+	fmt.Fprintln(out, "  --proxy onion|custom   publish the web UI as a Tor onion service or via TRICKY_PROXY_URL")
+	fmt.Fprintln(out)
 	fmt.Fprintln(out, "A mode (--private, --network, --public, or --cloudflared) and --ssh-server are both required.")
 }
 
@@ -78,6 +126,62 @@ func envPort() (int, error) {
 		return value, nil
 	}
 	return 8000, nil
+}
+
+func parseBoolValue(raw string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "1", "true", "yes", "on":
+		return true, nil
+	case "0", "false", "no", "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("expected yes/no, true/false, 1/0 or on/off (got %q)", raw)
+	}
+}
+
+func envBool(key string, fallback bool) (bool, error) {
+	raw := os.Getenv(key)
+	if raw == "" {
+		return fallback, nil
+	}
+	return parseBoolValue(raw)
+}
+
+func envPassAuth(fallback string) (string, error) {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv("TRICKY_PASS_AUTH")))
+	if raw == "" {
+		return fallback, nil
+	}
+	switch raw {
+	case "yes", "no":
+		return raw, nil
+	default:
+		return "", fmt.Errorf("TRICKY_PASS_AUTH must be yes or no (got %q)", raw)
+	}
+}
+
+// secureDefaults derives the hardening defaults from --secure's value.
+func secureDefaults(secure bool) (passAuth string, noRoot, fail2ban, blockMining bool) {
+	if secure {
+		return "no", true, true, true
+	}
+	return "yes", false, false, false
+}
+
+func applySecureDefaults(opts *options, secure bool) {
+	passAuth, noRoot, fail2ban, blockMining := secureDefaults(secure)
+	if !opts.passAuth.set {
+		opts.passAuth.value = passAuth
+	}
+	if !opts.noRoot.set {
+		opts.noRoot.value = noRoot
+	}
+	if !opts.fail2ban.set {
+		opts.fail2ban.value = fail2ban
+	}
+	if !opts.blockMining.set {
+		opts.blockMining.value = blockMining
+	}
 }
 
 // shellSplit approximates shlex.split for TRICKY_SSH_OPTS, honoring single
@@ -149,6 +253,28 @@ func parseOptions(args []string) (options, error) {
 		return opts, err
 	}
 
+	secureDefault, err := envBool("TRICKY_SECURE", true)
+	if err != nil {
+		return opts, fmt.Errorf("TRICKY_SECURE: %w", err)
+	}
+	opts.secure.value = secureDefault
+	opts.secure.set = false
+	passAuthDefault, noRootDefault, fail2banDefault, miningDefault := secureDefaults(secureDefault)
+	if passAuthDefault, err = envPassAuth(passAuthDefault); err != nil {
+		return opts, err
+	}
+	if opts.noRoot.value, err = envBool("TRICKY_NO_ROOT", noRootDefault); err != nil {
+		return opts, fmt.Errorf("TRICKY_NO_ROOT: %w", err)
+	}
+	if opts.fail2ban.value, err = envBool("TRICKY_FAIL2BAN", fail2banDefault); err != nil {
+		return opts, fmt.Errorf("TRICKY_FAIL2BAN: %w", err)
+	}
+	if opts.blockMining.value, err = envBool("TRICKY_BLOCK_MINING", miningDefault); err != nil {
+		return opts, fmt.Errorf("TRICKY_BLOCK_MINING: %w", err)
+	}
+	opts.passAuth.value = passAuthDefault
+	opts.proxy.value = os.Getenv("TRICKY_PROXY")
+
 	fs := flag.NewFlagSet("tricky-ssh-server", flag.ContinueOnError)
 	// Keep flag's own output quiet so Main can print one consistent error and
 	// usage block (including our custom validation errors).
@@ -162,11 +288,21 @@ func parseOptions(args []string) (options, error) {
 	fs.StringVar(&opts.sshKey, "ssh-key", opts.sshKey, "private key passed to ssh -i")
 	fs.Var(&opts.sshOpts, "ssh-opt", "extra ssh -o option, repeatable (also TRICKY_SSH_OPTS)")
 	fs.IntVar(&opts.port, "port", opts.port, "web server port")
+	fs.Var(&opts.secure, "secure", "enable the security defaults (default: true)")
+	fs.Var(&opts.passAuth, "pass-auth", "SSH password authentication: yes or no")
+	fs.Var(&opts.passAuth, "password-authentication", "alias for --pass-auth")
+	fs.Var(&opts.noRoot, "no-root", "refuse to log in as root")
+	fs.Var(&opts.fail2ban, "fail2ban", "start a local sshd fail2ban jail when available")
+	fs.Var(&opts.blockMining, "block-mining", "block cryptomining traffic and SSH forwarding")
+	fs.Var(&opts.proxy, "proxy", "web UI proxy: onion or custom")
 
 	fs.Usage = func() { printUsage(fs.Output()) }
 
 	if err := fs.Parse(args[1:]); err != nil {
 		return opts, err
+	}
+	if opts.secure.set {
+		applySecureDefaults(&opts, opts.secure.value)
 	}
 	modes := 0
 	for _, enabled := range []bool{opts.private, opts.network, opts.public, opts.cloudflared} {
@@ -183,6 +319,20 @@ func parseOptions(args []string) (options, error) {
 		return opts, fmt.Errorf("--ssh-server is required")
 	case opts.port < 1 || opts.port > 65535:
 		return opts, fmt.Errorf("--port must be between 1 and 65535 (got %d)", opts.port)
+	}
+	opts.passAuth.value = strings.ToLower(strings.TrimSpace(opts.passAuth.value))
+	if opts.passAuth.value != "yes" && opts.passAuth.value != "no" {
+		return opts, fmt.Errorf("--pass-auth must be yes or no (got %q)", opts.passAuth.value)
+	}
+	opts.proxy.value = strings.ToLower(strings.TrimSpace(opts.proxy.value))
+	switch opts.proxy.value {
+	case "", "onion":
+	case "custom":
+		if strings.TrimSpace(os.Getenv("TRICKY_PROXY_URL")) == "" {
+			return opts, fmt.Errorf("--proxy custom requires TRICKY_PROXY_URL")
+		}
+	default:
+		return opts, fmt.Errorf("--proxy must be onion or custom (got %q)", opts.proxy.value)
 	}
 	return opts, nil
 }
@@ -322,6 +472,13 @@ func defaultSSHUser() string {
 	return "root"
 }
 
+func checkRootAccess(sshUser string, noRoot bool) error {
+	if noRoot && strings.EqualFold(strings.TrimSpace(sshUser), "root") {
+		return fmt.Errorf("root SSH access is disabled by --no-root/--secure; set --ssh-user to a non-root account or use --secure=false")
+	}
+	return nil
+}
+
 // Main runs the web server and returns a process exit code.
 func Main(args []string) int {
 	opts, err := parseOptions(args)
@@ -369,6 +526,12 @@ func Main(args []string) int {
 		bindHost = "0.0.0.0"
 		modeLabel = "public (all interfaces)"
 	}
+	if opts.proxy.value != "" {
+		// The origin should never be reachable directly when published
+		// through Tor or a user-supplied tunnel.
+		bindHost = "127.0.0.1"
+		modeLabel += fmt.Sprintf(" + %s proxy", opts.proxy.value)
+	}
 
 	sshHost, sshPort, serverUser, err := parseSSHServer(opts.sshServer)
 	if err != nil {
@@ -385,6 +548,10 @@ func Main(args []string) int {
 	if sshUser == "" {
 		sshUser = defaultSSHUser()
 	}
+	if err := checkRootAccess(sshUser, opts.noRoot.value); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return 2
+	}
 
 	targetPort := sshPort
 	if targetPort == 0 {
@@ -396,17 +563,47 @@ func Main(args []string) int {
 			keyPath = abs
 		}
 	}
+	// Security options are prepended so they win over user-supplied --ssh-opt
+	// values (OpenSSH uses the first value it reads for each parameter).
+	sshOptions := make([]string, 0, len(opts.sshOpts)+6)
+	if opts.passAuth.value == "no" {
+		sshOptions = append(sshOptions,
+			"PasswordAuthentication=no",
+			"KbdInteractiveAuthentication=no",
+		)
+	}
+	if opts.blockMining.value {
+		sshOptions = append(sshOptions,
+			"ClearAllForwardAddresses=yes",
+			"ForwardAgent=no",
+			"ForwardX11=no",
+			"ExitOnForwardFailure=yes",
+			"PermitLocalCommand=no",
+		)
+	}
+	sshOptions = append(sshOptions, opts.sshOpts...)
+
 	manager := pty.NewManager()
 	manager.ConfigureSSH(&pty.SSHTarget{
-		Host:    sshHost,
-		Port:    targetPort,
-		User:    sshUser,
-		Key:     keyPath,
-		Options: opts.sshOpts,
+		Host:        sshHost,
+		Port:        targetPort,
+		User:        sshUser,
+		Key:         keyPath,
+		Options:     sshOptions,
+		BlockMining: opts.blockMining.value,
 	})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	if opts.fail2ban.value {
+		_, detail := security.StartFail2ban(ctx, os.Getenv("TRICKY_FAIL2BAN_LOG"), os.Getenv("TRICKY_FAIL2BAN_CONFIG"))
+		fmt.Printf("fail2ban: %s\n", detail)
+	}
+	if opts.passAuth.value == "no" && keyPath == "" {
+		fmt.Fprintln(os.Stderr, "warning: password authentication is disabled and no --ssh-key was supplied; use an SSH agent or provide a key")
+	}
+
 	sound := audio.New(audio.ConfigFromEnv())
 	sound.Start(ctx)
 
@@ -422,6 +619,13 @@ func Main(args []string) int {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: could not listen on %s: %v\n", address, err)
+		return 1
+	}
+
+	proxy, err := startProxy(ctx, opts.proxy.value, opts.port, os.Getenv("TRICKY_PROXY_URL"))
+	if err != nil {
+		_ = listener.Close()
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
 	}
 
@@ -450,18 +654,27 @@ func Main(args []string) int {
 		fmt.Printf("Cloudflare Tunnel: %s\n", tunnelURL)
 		fmt.Println("Your IP address is not exposed; share the tunnel URL above.")
 	}
+	if proxy != nil {
+		fmt.Printf("Proxy (%s): %s\n", proxy.mode, proxy.url)
+		fmt.Println("The origin web server is bound to loopback only.")
+	}
 	fmt.Println("Press Ctrl+C to stop.")
 
 	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), sound)}
-	var tunnelDone <-chan struct{}
+	var tunnelDone, proxyDone <-chan struct{}
 	if tunnel != nil {
 		tunnelDone = tunnel.done
+	}
+	if proxy != nil {
+		proxyDone = proxy.done
 	}
 	go func() {
 		select {
 		case <-ctx.Done():
 		case <-tunnelDone:
 			fmt.Fprintln(os.Stderr, "cloudflared tunnel exited; shutting down web server")
+		case <-proxyDone:
+			fmt.Fprintln(os.Stderr, "proxy exited; shutting down web server")
 		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
