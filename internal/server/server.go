@@ -97,17 +97,21 @@ func absPath(raw string) string {
 	return target
 }
 
-func validDir(path, workspace string) string {
-	if info, err := os.Stat(path); err == nil && info.IsDir() {
-		return path
+// confinePath resolves raw to an absolute path and reports whether it stays
+// inside workspace. Symlinks that escape the workspace are rejected too, so a
+// client cannot read or delete files outside the intended directory tree.
+func confinePath(raw, workspace string) (string, bool) {
+	target := absPath(doubleUnquote(raw))
+	ws := absPath(workspace)
+	if info, err := os.Lstat(target); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		if real, err := filepath.EvalSymlinks(target); err == nil {
+			target = real
+		}
 	}
-	if info, err := os.Stat(workspace); err == nil && info.IsDir() {
-		return workspace
+	if target == ws || strings.HasPrefix(target, ws+string(os.PathSeparator)) {
+		return target, true
 	}
-	if wd, err := os.Getwd(); err == nil {
-		return wd
-	}
-	return "."
+	return target, false
 }
 
 // ServeHTTP implements prefix-based routing with the same precedence as the
@@ -202,6 +206,10 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, s.sound.Status(), http.StatusOK)
 	case strings.HasPrefix(path, "/api/audio"):
 		s.audio(w, r)
+	case path == "/favicon.ico":
+		http.ServeFile(w, r, "images/favicon.ico")
+	case strings.HasPrefix(path, "/images/"):
+		http.StripPrefix("/images/", http.FileServer(http.Dir("images"))).ServeHTTP(w, r)
 	default:
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 	}
@@ -225,8 +233,14 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request) {
 	if raw == "" {
 		raw = s.workspace
 	}
-	target := absPath(doubleUnquote(raw))
-	target = validDir(target, s.workspace)
+	target, ok := confinePath(raw, s.workspace)
+	if !ok {
+		writeEmpty(w, http.StatusForbidden)
+		return
+	}
+	if info, err := os.Stat(target); err != nil || !info.IsDir() {
+		target = s.workspace
+	}
 
 	entries, err := os.ReadDir(target)
 	if err != nil {
@@ -273,7 +287,11 @@ func sortFiles(files []fileEntry) {
 }
 
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
-	target := absPath(doubleUnquote(r.URL.Query().Get("path")))
+	target, ok := confinePath(r.URL.Query().Get("path"), s.workspace)
+	if !ok {
+		writeEmpty(w, http.StatusForbidden)
+		return
+	}
 	info, err := os.Stat(target)
 	if err != nil || !info.Mode().IsRegular() {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
@@ -292,7 +310,11 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) downloadDir(w http.ResponseWriter, r *http.Request) {
-	target := absPath(doubleUnquote(r.URL.Query().Get("path")))
+	target, ok := confinePath(r.URL.Query().Get("path"), s.workspace)
+	if !ok {
+		writeEmpty(w, http.StatusForbidden)
+		return
+	}
 	info, err := os.Stat(target)
 	if err != nil || !info.IsDir() {
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
@@ -585,7 +607,11 @@ func (s *Server) doPost(w http.ResponseWriter, r *http.Request) {
 			writeEmpty(w, http.StatusBadRequest)
 			return
 		}
-		target := absPath(doubleUnquote(data.Path))
+		target, ok := confinePath(data.Path, s.workspace)
+		if !ok {
+			writeEmpty(w, http.StatusForbidden)
+			return
+		}
 		if info, err := os.Stat(target); err == nil {
 			if info.IsDir() {
 				_ = os.RemoveAll(target)
@@ -686,7 +712,11 @@ func (s *Server) upload(w http.ResponseWriter, r *http.Request) {
 	if rawTarget == "" {
 		rawTarget = s.workspace
 	}
-	targetDir := validDir(absPath(doubleUnquote(rawTarget)), s.workspace)
+	targetDir, ok := confinePath(rawTarget, s.workspace)
+	if !ok {
+		writeEmpty(w, http.StatusForbidden)
+		return
+	}
 	filepath := filepath.Join(targetDir, filepath.Base(name))
 
 	file, err := os.Create(filepath)
