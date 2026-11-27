@@ -50,6 +50,7 @@ RUN apk add --no-cache \
       jq \
       unzip \
       procps \
+      pciutils \
       ffmpeg \
       fastfetch
 
@@ -73,6 +74,22 @@ RUN apk add --no-cache \
       pipewire-tools \
       wireplumber \
     || echo "Warning: PipeWire packages could not be installed; audio will use PulseAudio/ALSA" >&2
+
+# Cloudflared powers --cloudflared. The official release is a static Go
+# binary, so it works on Alpine without a compatibility layer.
+RUN set -eu; \
+    arch="$(apk --print-arch)"; \
+    case "$arch" in \
+      x86_64) cf_arch=amd64 ;; \
+      aarch64) cf_arch=arm64 ;; \
+      armv7|armv7l|armhf) cf_arch=arm ;; \
+      x86) cf_arch=386 ;; \
+      *) echo "Unsupported architecture for cloudflared: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${cf_arch}" \
+      -o /usr/local/bin/cloudflared; \
+    chmod +x /usr/local/bin/cloudflared; \
+    cloudflared --version
 
 # COMPLETE=1 adds a full zsh-based interactive environment. Starship is the
 # prompt; optional helpers are installed individually so one package being

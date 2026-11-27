@@ -149,6 +149,8 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, processes(), http.StatusOK)
 	case strings.HasPrefix(path, "/api/stats"):
 		writeJSON(w, systemStats(), http.StatusOK)
+	case strings.HasPrefix(path, "/api/system"):
+		writeJSON(w, systemSpecs(), http.StatusOK)
 	case strings.HasPrefix(path, "/api/ping"):
 		data := []byte("pong")
 		w.Header().Set("Content-Type", "text/plain")

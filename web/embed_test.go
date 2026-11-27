@@ -5,6 +5,29 @@ import (
 	"testing"
 )
 
+func TestControlsUseSystemInsteadOfDebug(t *testing.T) {
+	if !strings.Contains(Page, `onclick="openSystemModal()"`) {
+		t.Fatal("bottom bar must expose the System button")
+	}
+	if !strings.Contains(Page, `/api/system`) {
+		t.Fatal("System modal must load specifications from /api/system")
+	}
+	if strings.Contains(Page, "DevTools/Debug") || strings.Contains(Page, "openDebugModal") {
+		t.Fatal("DevTools/Debug control must be removed")
+	}
+	moreStart := strings.Index(Page, `id="more-panel"`)
+	download := strings.Index(Page, "downloadWorkspace()")
+	panelEnd := -1
+	if moreStart >= 0 {
+		if relative := strings.Index(Page[moreStart:], "</div>"); relative >= 0 {
+			panelEnd = moreStart + relative
+		}
+	}
+	if moreStart < 0 || download < moreStart || download > panelEnd {
+		t.Fatal("Download Workspace must live inside the More panel")
+	}
+}
+
 func TestTerminalPaletteUsesBlueForBlue(t *testing.T) {
 	if !strings.Contains(Page, "blue: '#0000aa'") {
 		t.Fatal("terminal theme must map blue to a blue color")

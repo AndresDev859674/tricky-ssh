@@ -6,9 +6,9 @@ SSH_SERVER="${TRICKY_SSH_SERVER:-localhost:22}"
 PASSWORD="${SSH_PASSWORD:-tricky}"
 
 case "$MODE" in
-    private|network|public) ;;
+    private|network|public|cloudflared) ;;
     *)
-        printf 'error: TRICKY_MODE must be "private", "network", or "public" (got %s)\n' "$MODE" >&2
+        printf 'error: TRICKY_MODE must be "private", "network", "public", or "cloudflared" (got %s)\n' "$MODE" >&2
         exit 2
         ;;
 esac

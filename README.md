@@ -5,7 +5,7 @@
 A web interface for your OpenSSH server.
 
 > [!IMPORTANT]
-> tricky-ssh needs a mode (`--private`, `--network`, or `--public`) **and** an SSH server (`--ssh-server`). It will not start without both.
+> tricky-ssh needs a mode (`--private`, `--network`, `--public`, or `--cloudflared`) **and** an SSH server (`--ssh-server`). It will not start without both.
 
 Tricky-ssh opens an OpenSSH connection inside a browser terminal, so you work on your own server with the tools, files, and permissions you already have. It also provides a file browser with upload/download, live CPU/memory/disk stats, a process list, a local-service reverse proxy, and a small companion CLI.
 
@@ -44,7 +44,15 @@ Listen on all interfaces so any reachable machine can open the page:
 ./bin/tricky-ssh-server --public --ssh-server user@example.com:22
 ```
 
-You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then open the printed URL (`http://127.0.0.1:8000` for private, `http://<your-lan-ip>:8000` for network, or `http://<your-host>:8000` for public) and authenticate with your SSH credentials in the terminal.
+Publish through a Cloudflare Quick Tunnel instead of exposing your IP address:
+
+```sh
+./bin/tricky-ssh-server --cloudflared --ssh-server localhost:22
+```
+
+`--cloudflared` binds the web server to loopback, starts `cloudflared tunnel --url http://127.0.0.1:8000`, and prints the generated `https://<name>.trycloudflare.com` URL. Stopping tricky-ssh also stops the tunnel; if the tunnel exits, the web server shuts down.
+
+You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then open the printed URL (`http://127.0.0.1:8000` for private, `http://<your-lan-ip>:8000` for network, `http://<your-host>:8000` for public, or the tunnel URL for `--cloudflared`) and authenticate with your SSH credentials in the terminal.
 
 ### Flags
 
@@ -53,6 +61,7 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 | `--private` | Bind the web interface to `127.0.0.1` only. |
 | `--network` | Bind to this machine's detected LAN/home IP address (override with `TRICKY_NETWORK_HOST`). Only devices on your network can reach it. |
 | `--public` | Bind the web interface to `0.0.0.0`. Protect it with a firewall or authenticated reverse proxy. |
+| `--cloudflared` | Bind to `127.0.0.1` and publish through a Cloudflare Tunnel, hiding your IP address. Requires the `cloudflared` binary. |
 | `--ssh-server [USER@]HOST[:PORT]` | Required SSH target for the terminal, e.g. `localhost:22`, `root@example.com`, `[::1]:2222`. |
 | `--ssh-user USER` | SSH user; overrides the user in `--ssh-server`, then `TRICKY_SSH_USER`, then the current user. |
 | `--ssh-key PATH` | Private key to pass to `ssh -i` (`TRICKY_SSH_KEY`). |
@@ -61,7 +70,7 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 
 Exactly one mode and `--ssh-server` are required.
 
-Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, and `TRICKY_DEBUG=0` quiets request logging.
+Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, `TRICKY_DEBUG=0` quiets request logging, `TRICKY_CLOUDFLARED_BIN` selects a custom cloudflared executable, and `TRICKY_CLOUDFLARED_ARGS` appends extra arguments to `cloudflared tunnel`.
 
 ## Unicode icons (Nerd Font / powerline)
 
@@ -108,7 +117,7 @@ Set `TRICKY_AUDIO_BACKEND=off` to disable the audio layer entirely.
 
 ## Docker
 
-The included Alpine image installs an OpenSSH server, the web interface, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
+The included Alpine image installs an OpenSSH server, the web interface, Cloudflared, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
 
 ```sh
 docker compose up --build
@@ -139,15 +148,30 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TRICKY_MODE` | `public` | `--private`, `--network`, or `--public` used when no arguments are passed to the container. |
+| `TRICKY_MODE` | `public` | `--private`, `--network`, `--public`, or `--cloudflared` used when no arguments are passed to the container. |
 | `TRICKY_SSH_SERVER` | `localhost:22` | SSH target for the web terminal. |
 | `SSH_PASSWORD` | `tricky` | Password for the container's `root` SSH account. |
 | `TRICKY_PORT` | `8000` | Web interface port inside the container. |
 | `TRICKY_WORKSPACE` | `/workspace` | Session starting directory. |
 | `TRICKY_NETWORK_HOST` | detected address | Bind address used by `TRICKY_MODE=network` (the container's own address by default). |
 | `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
+| `TRICKY_CLOUDFLARED_BIN` | `cloudflared` | Cloudflared executable used by `TRICKY_MODE=cloudflared`. |
+| `TRICKY_CLOUDFLARED_ARGS` | empty | Extra arguments appended to `cloudflared tunnel` (shell-style quoting is supported). |
 
 Arguments passed to `docker run tricky-ssh <flags>` are forwarded to `tricky-ssh-server`, so you can override the defaults entirely, e.g. `docker run ... tricky-ssh --private --ssh-server myhost:22`. In Docker, `--network` binds the container's own address; use `--public` with published ports if you want the host's network interfaces to serve the page.
+
+For a tunnel without exposing the container or host IP:
+
+```sh
+docker run -d --name tricky-ssh \
+  -p 2222:22 \
+  -e TRICKY_MODE=cloudflared \
+  -e SSH_PASSWORD='choose-a-password' \
+  -e TRICKY_SSH_SERVER='localhost:22' \
+  tricky-ssh
+```
+
+The generated `trycloudflare.com` URL is printed in `docker logs tricky-ssh`.
 
 To stream the **host's** audio, mount its PipeWire socket into the runtime directory the image uses:
 

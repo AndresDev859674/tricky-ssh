@@ -224,6 +224,7 @@
             outline: none;
         }
         .modal-path-input:focus { border-color: #777777; }
+        .modal-title { color: #ffffff; font-size: 12px; font-weight: 700; margin-right: auto; }
         .modal-close-btn {
             cursor: pointer;
             color: #aaaaaa;
@@ -294,14 +295,14 @@
             <button onclick="clearScreen()">[1] Clear</button>
             <button onclick="restartShell()">[2] Restart Shell</button>
             <button id="audio-btn" onclick="toggleAudio()">[Audio: ON]</button>
-            <button onclick="downloadWorkspace()">[Download Workspace]</button>
+            <button onclick="openSystemModal()">[System]</button>
             <button onclick="toggleMoreMenu()">[+] More</button>
-            
+
             <div id="more-panel">
                 <button onclick="showProcessesModal()">[Processes]</button>
                 <button onclick="showFilesModal()">[Files]</button>
                 <button onclick="takeSnapshot()">[Snapshot]</button>
-                <button onclick="openDebugModal()">[DevTools/Debug]</button>
+                <button onclick="downloadWorkspace()">[Download Workspace]</button>
             </div>
 
             <button onclick="toggleMenu()">[Esc/F1] Hide</button>
@@ -387,18 +388,32 @@
                 <tbody id="files-body"></tbody>
             </table>
         </div>
-    <!-- Debug / Devtools Modal -->
-    <div id="debug-modal" class="gtk-modal">
+    </div>
+
+    <!-- System Specifications Modal -->
+    <div id="system-modal" class="gtk-modal">
         <div class="modal-header" style="justify-content: space-between;">
-            <span class="modal-title">[tricky-ssh] DevTools / Debug</span>
-            <span class="modal-close-btn" onclick="closeModal('debug-modal')">[x]</span>
+            <span class="modal-title">[tricky-ssh] System</span>
+            <span class="modal-close-btn" onclick="closeModal('system-modal')">[x]</span>
         </div>
-        <div style="overflow-y:auto; max-height:300px;">
-            <pre id="debug-output" style="font-size:10px; line-height:1.4; color:#aaaaaa; background:#111111; padding:6px; border-radius:2px; white-space:pre-wrap; word-break:break-all;">Loading...</pre>
-        </div>
-        <div style="margin-top:6px; display:flex; gap:6px;">
-            <button class="action-btn" onclick="openDebugModal()">[Refresh]</button>
-            <button class="action-btn" onclick="closeModal('debug-modal')">[Close]</button>
+        <div style="overflow-y:auto; max-height:300px; margin-top:4px;">
+            <div class="stats-grid">
+                <div class="stats-card"><label>HOST</label><span id="system-hostname">...</span></div>
+                <div class="stats-card"><label>OS</label><span id="system-os">...</span></div>
+                <div class="stats-card"><label>KERNEL</label><span id="system-kernel">...</span></div>
+                <div class="stats-card"><label>ARCHITECTURE</label><span id="system-arch">...</span></div>
+                <div class="stats-card" style="grid-column: span 2;"><label>CPU</label><span id="system-cpu">...</span></div>
+                <div class="stats-card"><label>PHYSICAL / LOGICAL CORES</label><span id="system-cores">...</span></div>
+                <div class="stats-card"><label>RAM CAPACITY</label><span id="system-memory">...</span></div>
+                <div class="stats-card" style="grid-column: span 2;"><label>GPU</label><span id="system-gpu">...</span></div>
+                <div class="stats-card" style="grid-column: span 2;"><label>UPTIME</label><span id="system-uptime">...</span></div>
+            </div>
+            <table class="gtk-table" style="margin-top:8px;">
+                <thead>
+                    <tr><th>DRIVER GROUP</th><th>IN USE</th></tr>
+                </thead>
+                <tbody id="system-drivers-body"></tbody>
+            </table>
         </div>
     </div>
 
@@ -889,20 +904,64 @@
             document.getElementById('files-modal').style.display = 'none';
         }
 
-        async function openDebugModal() {
-            const modal = document.getElementById('debug-modal');
-            const out = document.getElementById('debug-output');
+        async function openSystemModal() {
+            const modal = document.getElementById('system-modal');
             modal.style.display = 'block';
-            out.textContent = 'Loading...';
+
+            const fields = {
+                'system-hostname': 'hostname',
+                'system-os': 'os',
+                'system-kernel': 'kernel',
+                'system-arch': 'architecture',
+                'system-cpu': 'cpu',
+                'system-memory': 'memory_total',
+                'system-uptime': 'uptime'
+            };
+            Object.keys(fields).forEach(id => {
+                const el = document.getElementById(id);
+                el.textContent = 'Loading...';
+                el.style.whiteSpace = 'normal';
+                el.style.wordBreak = 'break-word';
+            });
+            document.getElementById('system-cores').textContent = '...';
+            document.getElementById('system-gpu').textContent = 'Loading...';
+            document.getElementById('system-gpu').style.whiteSpace = 'normal';
+            document.getElementById('system-gpu').style.wordBreak = 'break-word';
+
+            const tbody = document.getElementById('system-drivers-body');
+            tbody.innerHTML = '';
             try {
-                const res = await fetch('/api/debug', { cache: 'no-store' });
-                if (res.ok) {
-                    out.textContent = JSON.stringify(await res.json(), null, 2);
-                } else {
-                    out.textContent = 'Error: HTTP ' + res.status;
+                const res = await fetch('/api/system', { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const info = await res.json();
+                Object.keys(fields).forEach(id => {
+                    document.getElementById(id).textContent = info[fields[id]] || 'N/A';
+                });
+                document.getElementById('system-cores').textContent =
+                    (info.cpu_cores || 'N/A') + ' / ' + (info.cpu_threads || 'N/A');
+                document.getElementById('system-gpu').textContent =
+                    Array.isArray(info.gpus) && info.gpus.length ? info.gpus.join('\n') : 'Not detected';
+
+                const groups = Array.isArray(info.drivers) ? info.drivers : [];
+                if (!groups.length) {
+                    const row = tbody.insertRow();
+                    row.insertCell().textContent = 'DRIVERS';
+                    row.insertCell().textContent = 'N/A';
                 }
+                groups.forEach(group => {
+                    const row = tbody.insertRow();
+                    row.insertCell().textContent = group.name || 'DRIVERS';
+                    row.insertCell().textContent = (group.modules || []).join(', ') || 'N/A';
+                });
             } catch (e) {
-                out.textContent = 'Error fetching debug info: ' + String(e);
+                Object.keys(fields).forEach(id => {
+                    document.getElementById(id).textContent = 'N/A';
+                });
+                document.getElementById('system-cores').textContent = 'N/A';
+                document.getElementById('system-gpu').textContent = 'N/A';
+                const row = tbody.insertRow();
+                row.insertCell().textContent = 'ERROR';
+                row.insertCell().textContent = String(e);
             }
         }
 

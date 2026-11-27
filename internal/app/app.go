@@ -36,14 +36,15 @@ func (s *stringList) Set(value string) error {
 }
 
 type options struct {
-	private   bool
-	network   bool
-	public    bool
-	sshServer string
-	sshUser   string
-	sshKey    string
-	sshOpts   stringList
-	port      int
+	private     bool
+	network     bool
+	public      bool
+	cloudflared bool
+	sshServer   string
+	sshUser     string
+	sshKey      string
+	sshOpts     stringList
+	port        int
 }
 
 func printUsage(out io.Writer) {
@@ -54,13 +55,14 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  --private             listen on 127.0.0.1 only")
 	fmt.Fprintln(out, "  --network             listen on this machine's LAN/home IP address")
 	fmt.Fprintln(out, "  --public              listen on all interfaces (0.0.0.0)")
+	fmt.Fprintln(out, "  --cloudflared         bind locally and publish through a Cloudflare Tunnel")
 	fmt.Fprintln(out, "  --ssh-server TARGET   [USER@]HOST[:PORT] SSH target (required)")
 	fmt.Fprintln(out, "  --ssh-user USER       SSH user override")
 	fmt.Fprintln(out, "  --ssh-key PATH        private key passed to ssh -i")
 	fmt.Fprintln(out, "  --ssh-opt OPTION      extra ssh -o option, repeatable")
 	fmt.Fprintln(out, "  --port PORT           web server port")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "A mode (--private, --network, or --public) and --ssh-server are both required.")
+	fmt.Fprintln(out, "A mode (--private, --network, --public, or --cloudflared) and --ssh-server are both required.")
 }
 
 func envPort() (int, error) {
@@ -154,6 +156,7 @@ func parseOptions(args []string) (options, error) {
 	fs.BoolVar(&opts.private, "private", false, "listen on 127.0.0.1 only")
 	fs.BoolVar(&opts.network, "network", false, "listen on this machine's LAN/home IP address")
 	fs.BoolVar(&opts.public, "public", false, "listen on all interfaces (0.0.0.0)")
+	fs.BoolVar(&opts.cloudflared, "cloudflared", false, "publish through a Cloudflare Tunnel")
 	fs.StringVar(&opts.sshServer, "ssh-server", "", "[USER@]HOST[:PORT] SSH target (required)")
 	fs.StringVar(&opts.sshUser, "ssh-user", "", "SSH user (default: user in --ssh-server, TRICKY_SSH_USER, or current user)")
 	fs.StringVar(&opts.sshKey, "ssh-key", opts.sshKey, "private key passed to ssh -i")
@@ -166,16 +169,16 @@ func parseOptions(args []string) (options, error) {
 		return opts, err
 	}
 	modes := 0
-	for _, enabled := range []bool{opts.private, opts.network, opts.public} {
+	for _, enabled := range []bool{opts.private, opts.network, opts.public, opts.cloudflared} {
 		if enabled {
 			modes++
 		}
 	}
 	switch {
 	case modes == 0:
-		return opts, fmt.Errorf("one of --private, --network, or --public is required")
+		return opts, fmt.Errorf("one of --private, --network, --public, or --cloudflared is required")
 	case modes > 1:
-		return opts, fmt.Errorf("only one of --private, --network, and --public may be used")
+		return opts, fmt.Errorf("only one of --private, --network, --public, and --cloudflared may be used")
 	case opts.sshServer == "":
 		return opts, fmt.Errorf("--ssh-server is required")
 	case opts.port < 1 || opts.port > 65535:
@@ -355,10 +358,13 @@ func Main(args []string) int {
 			bindHost = getLocalIP()
 		}
 		if bindHost == "" {
-			fmt.Fprintln(os.Stderr, "error: could not detect a local network address for --network; set TRICKY_NETWORK_HOST or use --private/--public")
+			fmt.Fprintln(os.Stderr, "error: could not detect a local network address for --network; set TRICKY_NETWORK_HOST or use --private/--public/--cloudflared")
 			return 1
 		}
 		modeLabel = fmt.Sprintf("network (LAN address %s)", bindHost)
+	case opts.cloudflared:
+		bindHost = "127.0.0.1"
+		modeLabel = "Cloudflare Tunnel (loopback only)"
 	default:
 		bindHost = "0.0.0.0"
 		modeLabel = "public (all interfaces)"
@@ -419,6 +425,17 @@ func Main(args []string) int {
 		return 1
 	}
 
+	var tunnel *cloudflaredTunnel
+	var tunnelURL string
+	if opts.cloudflared {
+		tunnel, tunnelURL, err = startCloudflared(ctx, fmt.Sprintf("http://127.0.0.1:%d", opts.port))
+		if err != nil {
+			_ = listener.Close()
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			return 1
+		}
+	}
+
 	fmt.Printf("tricky-ssh listening on http://%s:%d\n", bindHost, opts.port)
 	fmt.Printf("mode: %s\n", modeLabel)
 	fmt.Printf("SSH target: %s\n", destination)
@@ -429,12 +446,23 @@ func Main(args []string) int {
 		if ip := getPublicIP(); ip != "" {
 			fmt.Printf("Detected public IP: %s\n", ip)
 		}
+	case opts.cloudflared:
+		fmt.Printf("Cloudflare Tunnel: %s\n", tunnelURL)
+		fmt.Println("Your IP address is not exposed; share the tunnel URL above.")
 	}
 	fmt.Println("Press Ctrl+C to stop.")
 
 	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), sound)}
+	var tunnelDone <-chan struct{}
+	if tunnel != nil {
+		tunnelDone = tunnel.done
+	}
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-tunnelDone:
+			fmt.Fprintln(os.Stderr, "cloudflared tunnel exited; shutting down web server")
+		}
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = httpd.Shutdown(shutdownCtx)
@@ -443,6 +471,9 @@ func Main(args []string) int {
 	if err := httpd.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		return 1
+	}
+	if tunnel != nil {
+		_ = tunnel.Wait()
 	}
 	return 0
 }
