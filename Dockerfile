@@ -132,7 +132,7 @@ RUN if [ "$COMPLETE" = "1" ]; then \
           'alias r-shell="tricky-ssh --r-shell"' \
           > "$rc"; \
       done; \
-      sed -i 's#^\(root:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:\).*$#\1/usr/bin/zsh#' /etc/passwd; \
+      sed -i 's#^\(root:[^:]*:[^:]*:[^:]*:[^:]*:[^:]*:\).*$#\1/bin/zsh#' /etc/passwd; \
     fi
 
 COPY docker/entrypoint.sh /usr/local/bin/tricky-entrypoint
