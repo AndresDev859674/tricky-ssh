@@ -61,6 +61,15 @@ RUN apk add --no-cache \
       alsa-utils \
     || echo "Warning: some optional packages could not be installed" >&2
 
+# PipeWire driver for the shared audio layer. Containers normally have no
+# PipeWire daemon: mount the host runtime socket to capture host playback, or
+# rely on the PulseAudio null sink started by the entrypoint.
+RUN apk add --no-cache \
+      pipewire \
+      pipewire-tools \
+      wireplumber \
+    || echo "Warning: PipeWire packages could not be installed; audio will use PulseAudio/ALSA" >&2
+
 COPY --from=builder /out/tricky-ssh-server /usr/local/bin/tricky-ssh-server
 COPY --from=builder /out/tricky-ssh /usr/local/bin/tricky-ssh
 

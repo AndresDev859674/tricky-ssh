@@ -15,7 +15,7 @@ The web server, PTY manager, and companion CLI are written in Go; no Python runt
 
 - Go 1.27+ to build from source (or use the Docker image, which ships prebuilt binaries)
 - An OpenSSH client (`ssh`) and a reachable SSH server, or the Docker image below, which runs its own server
-- Optional tools: `tar` for folder downloads, `ps` for the process list, `ffmpeg`/PulseAudio for the audio endpoint
+- Optional tools: `tar` for folder downloads, `ps` for the process list, and `ffmpeg` plus PipeWire (`pw-record`/`wpctl`), PulseAudio (`pactl`), or ALSA for live audio
 
 ## Build
 
@@ -75,6 +75,37 @@ function fish_prompt
 end
 ```
 
+## Live system audio
+
+The `[Audio: ON]` button opens `/api/audio`, an endless MP3 stream of the audio the machine is currently playing (not the microphone). The audio layer is a shared, on-demand driver:
+
+- Capture starts when the first browser connects and stops when the last one disconnects; nothing polls the audio API while nobody is listening.
+- One capture process and one encoder feed all listeners, so many browser tabs cost the same as one.
+- A failed driver is retried with backoff, and the next available driver can be forced with an environment variable.
+
+Drivers are auto-detected in this order:
+
+1. **PipeWire** — `wpctl status` finds the default sink and `pw-record` captures it. This is the path that works with mpv and other native PipeWire players.
+2. **PulseAudio** — `pactl` finds the default sink's `.monitor` source and `ffmpeg` captures it.
+3. **ALSA** — direct ALSA capture when neither PipeWire nor PulseAudio tools are present.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TRICKY_AUDIO_BACKEND` | `auto` | `auto`, `pipewire`, `pulse`, `alsa`, or `off`. |
+| `TRICKY_AUDIO_DEVICE` | default sink | PipeWire node id/name, PulseAudio source, or ALSA device. |
+| `TRICKY_AUDIO_RATE` | `44100` | Capture sample rate in Hz. |
+| `TRICKY_AUDIO_CHANNELS` | `2` | Capture channel count. |
+| `TRICKY_AUDIO_BITRATE` | `128k` | MP3 encoder bitrate. |
+| `TRICKY_AUDIO_VOLUME` | `2.5` | Encoder volume filter (kept from the previous implementation). |
+
+`GET /api/audio/status` reports the active backend, whether capture is running, the connected listener count, and any error:
+
+```json
+{"backend":"pipewire:35","running":true,"clients":1}
+```
+
+Set `TRICKY_AUDIO_BACKEND=off` to disable the audio layer entirely.
+
 ## Docker
 
 The included Alpine image installs an OpenSSH server, the web interface, and a practical set of development tools. It starts its own `sshd` and connects the web terminal to it by default.
@@ -109,6 +140,19 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 | `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
 
 Arguments passed to `docker run tricky-ssh <flags>` are forwarded to `tricky-ssh-server`, so you can override the defaults entirely, e.g. `docker run ... tricky-ssh --private --ssh-server myhost:22`. In Docker, `--network` binds the container's own address; use `--public` with published ports if you want the host's network interfaces to serve the page.
+
+To stream the **host's** audio, mount its PipeWire socket into the runtime directory the image uses:
+
+```sh
+docker run -d --name tricky-ssh \
+  -p 8000:8000 -p 2222:22 \
+  -v /run/user/1000/pipewire-0:/tmp/runtime-root/pipewire-0 \
+  -e XDG_RUNTIME_DIR=/tmp/runtime-root \
+  -e TRICKY_AUDIO_BACKEND=pipewire \
+  tricky-ssh
+```
+
+Without a mounted socket, the container falls back to the PulseAudio null sink started by `docker/entrypoint.sh`, so audio played inside the SSH session is still streamed to the browser.
 
 ## Companion CLI
 

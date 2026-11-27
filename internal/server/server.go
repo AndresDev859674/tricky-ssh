@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"tricky-ssh/internal/audio"
 	"tricky-ssh/internal/pty"
 )
 
@@ -35,14 +36,19 @@ func logf(format string, args ...any) {
 // Server serves the web terminal and its JSON API.
 type Server struct {
 	manager   *pty.Manager
+	sound     *audio.Manager
 	html      []byte
 	workspace string
 }
 
-// New creates an HTTP server backed by the given session manager.
-func New(manager *pty.Manager, html []byte) *Server {
+// New creates an HTTP server backed by the given session and audio managers.
+func New(manager *pty.Manager, html []byte, sound *audio.Manager) *Server {
+	if sound == nil {
+		sound = audio.New(audio.Config{Backend: "off"})
+	}
 	return &Server{
 		manager:   manager,
+		sound:     sound,
 		html:      html,
 		workspace: pty.WorkspaceDir(),
 	}
@@ -190,6 +196,8 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		}{text, exited}, http.StatusOK)
 	case strings.HasPrefix(path, "/api/stream"):
 		s.stream(w, r, sid)
+	case strings.HasPrefix(path, "/api/audio/status"):
+		writeJSON(w, s.sound.Status(), http.StatusOK)
 	case strings.HasPrefix(path, "/api/audio"):
 		s.audio(w, r)
 	default:
@@ -427,49 +435,30 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Expires", "0")
 	w.Header().Set("Connection", "keep-alive")
-
-	cmd := exec.Command("ffmpeg",
-		"-hide_banner", "-loglevel", "error", "-thread_queue_size", "1024",
-		"-f", "pulse", "-i", "default",
-		"-acodec", "libmp3lame", "-b:a", "128k", "-ar", "44100", "-ac", "2",
-		"-af", "volume=2.5", "-f", "mp3", "-")
-	cmd.Stderr = io.Discard
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-	if err := cmd.Start(); err != nil {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
 	w.WriteHeader(http.StatusOK)
+
 	flusher, _ := w.(http.Flusher)
-	buf := make([]byte, 8192)
+	id, chunks := s.sound.Subscribe()
+	defer s.sound.Unsubscribe(id)
+	logf("/api/audio SUBSCRIBE id=%d clients=%d", id, s.sound.Status().Clients)
+	defer logf("/api/audio DISCONNECT id=%d", id)
+
 	for {
 		select {
 		case <-r.Context().Done():
-			goto cleanup
-		default:
-		}
-		n, readErr := stdout.Read(buf)
-		if n > 0 {
-			if _, err := w.Write(buf[:n]); err != nil {
-				break
+			return
+		case chunk, ok := <-chunks:
+			if !ok {
+				return
+			}
+			if _, err := w.Write(chunk); err != nil {
+				return
 			}
 			if flusher != nil {
 				flusher.Flush()
 			}
 		}
-		if readErr != nil {
-			break
-		}
 	}
-cleanup:
-	if cmd.Process != nil && cmd.ProcessState == nil {
-		_ = cmd.Process.Kill()
-	}
-	_ = cmd.Wait()
 }
 
 func isDigits(s string) bool {

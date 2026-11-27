@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"tricky-ssh/internal/audio"
 	"tricky-ssh/internal/pty"
 	"tricky-ssh/internal/server"
 	"tricky-ssh/web"
@@ -398,6 +399,11 @@ func Main(args []string) int {
 		Options: opts.sshOpts,
 	})
 
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	sound := audio.New(audio.ConfigFromEnv())
+	sound.Start(ctx)
+
 	destination := sshHost
 	if sshUser != "" {
 		destination = sshUser + "@" + sshHost
@@ -426,9 +432,7 @@ func Main(args []string) int {
 	}
 	fmt.Println("Press Ctrl+C to stop.")
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page))}
+	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), sound)}
 	go func() {
 		<-ctx.Done()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
