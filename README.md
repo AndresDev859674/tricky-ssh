@@ -69,8 +69,8 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 | `--ssh-key PATH` | Private key to pass to `ssh -i` (`TRICKY_SSH_KEY`). |
 | `--ssh-opt OPTION` | Extra OpenSSH `-o` option, repeatable (`TRICKY_SSH_OPTS`), e.g. `StrictHostKeyChecking=accept-new`. |
 | `--port PORT` | Web server port (default `8000`, or `TRICKY_PORT`/`PORT`). |
-| `--secure[=BOOL]` | Master switch for the security options below. Enabled by default; `--secure=false` restores the legacy permissive behavior. |
-| `--pass-auth yes\|no` | Set SSH password authentication. Also available as `--password-authentication`. Defaults to `no` under `--secure`. |
+| `--secure[=BOOL]` | Master switch for the non-password hardening below. Enabled by default; `--secure=false` restores the legacy permissive behavior. |
+| `--pass-auth yes\|no` | Set SSH password authentication. Also available as `--password-authentication`. Defaults to `yes`; use `no` to require key auth. |
 | `--no-root` | Refuse to connect as `root`; sets `PermitRootLogin no` in the bundled container. Enabled under `--secure`. |
 | `--fail2ban[=BOOL]` | Start a local `sshd` fail2ban jail when fail2ban is installed; skipped silently when it is not. Enabled under `--secure`. |
 | `--block-mining[=BOOL]` | Block cryptomining traffic (Monero miners in particular), disable SSH forwarding/agent forwarding, and terminate matching sessions. Enabled under `--secure`. |
@@ -78,7 +78,7 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 
 Exactly one mode and `--ssh-server` are required.
 
-With the default `--secure`, tricky-ssh only allows key-based, non-root SSH: password and keyboard-interactive authentication are disabled on the client, root is rejected, forwarding is blocked, and known mining pools/commands are refused in terminal sessions. Use `--secure=false` if you intentionally need password or root access.
+With the default `--secure`, tricky-ssh permits password authentication but rejects root logins, blocks forwarding, and refuses known mining pools/commands in terminal sessions. Password authentication is allowed by default; use `--pass-auth no` (or `TRICKY_PASS_AUTH=no`) to require key-based login. `--secure=false` also restores root access and disables the fail2ban/mining protections.
 
 `--proxy onion` requires the `tor` binary and prints an `http://<name>.onion` address; `--proxy custom` requires `TRICKY_PROXY_URL` and only displays the URL you already configured. In both cases the origin web server is bound to `127.0.0.1` so it cannot be reached directly.
 
@@ -135,7 +135,7 @@ The included Alpine image installs an OpenSSH server, the web interface, Cloudfl
 docker compose up --build
 ```
 
-Open `http://localhost:8000`. With the default `TRICKY_SECURE=1`, the container disables password/root SSH, creates a non-root user (`tricky` by default), generates an Ed25519 key at `/workspace/tricky-ssh_ed25519`, and connects the web terminal with that key. The container's SSH server is still mapped to host port `2222`, but root login is refused. To use the old `root`/password setup, set `TRICKY_SECURE=0` and `SSH_PASSWORD` to a strong value.
+Open `http://localhost:8000`. With the default `TRICKY_SECURE=1`, the container disables root SSH, creates a non-root user (`tricky` by default), generates an Ed25519 key at `/workspace/tricky-ssh_ed25519`, and connects the web terminal with that key. Password authentication remains enabled by default; set `TRICKY_PASS_AUTH=no` to require the key. The container's SSH server is mapped to host port `2222`, but root login is refused. To use the old `root`/password setup, set `TRICKY_SECURE=0` and `SSH_PASSWORD` to a strong value.
 
 Pass `COMPLETE=1` at build time for the full interactive image: root logs in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
 
@@ -169,7 +169,7 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 | `TRICKY_NETWORK_HOST` | detected address | Bind address used by `TRICKY_MODE=network` (the container's own address by default). |
 | `TRICKY_SSH_OPTS` | `StrictHostKeyChecking=accept-new` | Extra `ssh -o` options (set in Compose for the local throwaway server). |
 | `TRICKY_SECURE` | `1` | Enables key-only, non-root, fail2ban, and mining protection; set to `0` for legacy behavior. |
-| `TRICKY_PASS_AUTH` | derived from `TRICKY_SECURE` | `yes` or `no`; overrides SSH password authentication. |
+| `TRICKY_PASS_AUTH` | `yes` | `yes` or `no`; set to `no` to require key-based SSH authentication. |
 | `TRICKY_NO_ROOT` | derived from `TRICKY_SECURE` | Set to `1` to refuse root SSH access. |
 | `TRICKY_FAIL2BAN` | derived from `TRICKY_SECURE` | Set to `0` to skip the local `sshd` jail. |
 | `TRICKY_BLOCK_MINING` | derived from `TRICKY_SECURE` | Set to `0` to allow forwarding and mining traffic. |
@@ -235,7 +235,7 @@ make build
 
 ## Security
 
-- `--secure` is enabled by default: SSH password and keyboard-interactive authentication are disabled, root is refused, agent/X11/TCP forwarding is blocked, and terminal traffic matching common Monero/mining indicators is terminated. In Docker, `sshd` is configured with `PasswordAuthentication no` and `PermitRootLogin no`.
+- `--secure` is enabled by default: root is refused, agent/X11/TCP forwarding is blocked, and terminal traffic matching common Monero/mining indicators is terminated. Password authentication is allowed by default, so a normal `user@host` target can prompt for a password. In Docker, `sshd` is configured with `PasswordAuthentication yes` and `PermitRootLogin no`.
 - `--pass-auth no` adds `PasswordAuthentication=no` and `KbdInteractiveAuthentication=no` to the SSH client; supply `--ssh-key` or use an SSH agent. In Docker the same setting is applied to `sshd_config`.
 - `--no-root` rejects a `root` SSH target or `--ssh-user root` before any session starts. In Docker, it also disables root login in `sshd_config`.
 - `--fail2ban` starts a local `sshd` jail when `fail2ban-client`/`fail2ban-server` are installed. It writes a managed jail to `/etc/fail2ban/jail.d/tricky-ssh.conf` and skips cleanly if the package is missing. Kernel-level banning still needs a working firewall (the Docker image installs `iptables`; Docker may require `NET_ADMIN` for bans to apply).

@@ -101,9 +101,9 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  --ssh-opt OPTION      extra ssh -o option, repeatable")
 	fmt.Fprintln(out, "  --port PORT           web server port")
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "Security options (defaults follow --secure, which is enabled by default):")
-	fmt.Fprintln(out, "  --secure[=BOOL]       master switch for the hardening options below")
-	fmt.Fprintln(out, "  --pass-auth yes|no    allow or disable SSH password authentication")
+	fmt.Fprintln(out, "Security options (secure hardening is enabled by default):")
+	fmt.Fprintln(out, "  --secure[=BOOL]       master switch for root/fail2ban/mining hardening")
+	fmt.Fprintln(out, "  --pass-auth yes|no    allow or disable SSH password authentication (default: yes)")
 	fmt.Fprintln(out, "  --password-authentication yes|no   alias for --pass-auth")
 	fmt.Fprintln(out, "  --no-root             refuse to log in as root (also sets PermitRootLogin no)")
 	fmt.Fprintln(out, "  --fail2ban[=BOOL]     start a local sshd fail2ban jail when fail2ban is installed")
@@ -161,9 +161,11 @@ func envPassAuth(fallback string) (string, error) {
 }
 
 // secureDefaults derives the hardening defaults from --secure's value.
+// Password authentication stays enabled by default; use --pass-auth=no to
+// require key-based login.
 func secureDefaults(secure bool) (passAuth string, noRoot, fail2ban, blockMining bool) {
 	if secure {
-		return "no", true, true, true
+		return "yes", true, true, true
 	}
 	return "yes", false, false, false
 }
@@ -472,6 +474,31 @@ func defaultSSHUser() string {
 	return "root"
 }
 
+// securitySSHOptions returns the ssh -o values implied by the security flags.
+// These are prepended so they win over user-supplied --ssh-opt values
+// (OpenSSH uses the first value it reads for each parameter).
+func securitySSHOptions(opts options) []string {
+	sshOptions := make([]string, 0, len(opts.sshOpts)+6)
+	if opts.passAuth.value == "no" {
+		sshOptions = append(sshOptions,
+			"PasswordAuthentication=no",
+			"KbdInteractiveAuthentication=no",
+		)
+	}
+	if opts.blockMining.value {
+		// OpenSSH has no portable client-side "disable TCP forwarding" option;
+		// TCP/tunnel blocking is enforced by sshd in the bundled image. These
+		// client options are accepted by OpenSSH versions in common use.
+		sshOptions = append(sshOptions,
+			"ForwardAgent=no",
+			"ForwardX11=no",
+			"ExitOnForwardFailure=yes",
+			"PermitLocalCommand=no",
+		)
+	}
+	return append(sshOptions, opts.sshOpts...)
+}
+
 func checkRootAccess(sshUser string, noRoot bool) error {
 	if noRoot && strings.EqualFold(strings.TrimSpace(sshUser), "root") {
 		return fmt.Errorf("root SSH access is disabled by --no-root/--secure; set --ssh-user to a non-root account or use --secure=false")
@@ -563,25 +590,7 @@ func Main(args []string) int {
 			keyPath = abs
 		}
 	}
-	// Security options are prepended so they win over user-supplied --ssh-opt
-	// values (OpenSSH uses the first value it reads for each parameter).
-	sshOptions := make([]string, 0, len(opts.sshOpts)+6)
-	if opts.passAuth.value == "no" {
-		sshOptions = append(sshOptions,
-			"PasswordAuthentication=no",
-			"KbdInteractiveAuthentication=no",
-		)
-	}
-	if opts.blockMining.value {
-		sshOptions = append(sshOptions,
-			"ClearAllForwardAddresses=yes",
-			"ForwardAgent=no",
-			"ForwardX11=no",
-			"ExitOnForwardFailure=yes",
-			"PermitLocalCommand=no",
-		)
-	}
-	sshOptions = append(sshOptions, opts.sshOpts...)
+	sshOptions := securitySSHOptions(opts)
 
 	manager := pty.NewManager()
 	manager.ConfigureSSH(&pty.SSHTarget{

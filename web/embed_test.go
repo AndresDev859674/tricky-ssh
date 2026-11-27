@@ -28,6 +28,18 @@ func TestControlsUseSystemInsteadOfDebug(t *testing.T) {
 	}
 }
 
+func TestStatsWarningIcon(t *testing.T) {
+	if !strings.Contains(Page, `id="stats-warning"`) {
+		t.Fatal("stats bar must include the warning icon")
+	}
+	if !strings.Contains(Page, "updateStatsWarning(data, ramPct, diskPct)") {
+		t.Fatal("stats refresh must update the warning icon")
+	}
+	if !strings.Contains(Page, "#ffcc00") {
+		t.Fatal("warning icon must use a yellow accent")
+	}
+}
+
 func TestTerminalPaletteUsesBlueForBlue(t *testing.T) {
 	if !strings.Contains(Page, "blue: '#0000aa'") {
 		t.Fatal("terminal theme must map blue to a blue color")

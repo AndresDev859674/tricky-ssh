@@ -34,7 +34,7 @@ if [ -n "${TRICKY_SECURE:-}" ]; then
 fi
 
 if [ "$SECURE" = "1" ]; then
-    PASS_AUTH=no
+    PASS_AUTH=yes
     NO_ROOT=1
 else
     PASS_AUTH=yes
@@ -49,6 +49,10 @@ if [ -n "${TRICKY_PASS_AUTH:-}" ]; then
 fi
 if [ -n "${TRICKY_NO_ROOT:-}" ]; then
     NO_ROOT=$(parse_bool "$TRICKY_NO_ROOT" TRICKY_NO_ROOT)
+fi
+BLOCK_MINING="$SECURE"
+if [ -n "${TRICKY_BLOCK_MINING:-}" ]; then
+    BLOCK_MINING=$(parse_bool "$TRICKY_BLOCK_MINING" TRICKY_BLOCK_MINING)
 fi
 
 if [ "$PASSWORD" = "tricky" ]; then
@@ -118,6 +122,11 @@ if [ -f /etc/ssh/sshd_config ]; then
         /etc/ssh/sshd_config
     printf '\nPermitRootLogin %s\nPasswordAuthentication %s\nKbdInteractiveAuthentication %s\n' \
         "$ROOT_LOGIN" "$PASS_AUTH" "$PASS_AUTH" >> /etc/ssh/sshd_config
+    if [ "$BLOCK_MINING" = "1" ]; then
+        # sshd enforces what the OpenSSH client cannot express portably.
+        printf '\nAllowTcpForwarding no\nPermitTunnel no\nAllowAgentForwarding no\nX11Forwarding no\n' \
+            >> /etc/ssh/sshd_config
+    fi
 fi
 
 # sshd writes to syslog; fail2ban reads /var/log/messages in this image.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os/exec"
 	"strings"
 	"testing"
 )
@@ -29,8 +30,21 @@ func TestSecureDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !opts.secure.value || opts.passAuth.value != "no" || !opts.noRoot.value || !opts.fail2ban.value || !opts.blockMining.value {
+	if !opts.secure.value || opts.passAuth.value != "yes" || !opts.noRoot.value || !opts.fail2ban.value || !opts.blockMining.value {
 		t.Fatalf("unexpected secure defaults: %+v", opts)
+	}
+}
+
+func TestDefaultSSHOptionsAllowPasswordAuth(t *testing.T) {
+	clearSecurityEnv(t)
+	opts, err := parseSecurityOptions(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range securitySSHOptions(opts) {
+		if strings.HasPrefix(option, "PasswordAuthentication=") || strings.HasPrefix(option, "KbdInteractiveAuthentication=") {
+			t.Fatalf("default options must not disable password auth, got %q", option)
+		}
 	}
 }
 
@@ -82,6 +96,24 @@ func TestProxyValidation(t *testing.T) {
 	}
 	if _, err := parseSecurityOptions(t, "--proxy", "bogus"); err == nil {
 		t.Fatal("expected invalid proxy error")
+	}
+}
+
+func TestSecuritySSHOptionsAcceptedByOpenSSH(t *testing.T) {
+	sshBin, err := exec.LookPath("ssh")
+	if err != nil {
+		t.Skip("ssh client not installed")
+	}
+	clearSecurityEnv(t)
+	opts, err := parseSecurityOptions(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range securitySSHOptions(opts) {
+		cmd := exec.Command(sshBin, "-G", "-o", option, "localhost")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("ssh rejects generated option %q: %v\n%s", option, err, out)
+		}
 	}
 }
 

@@ -50,32 +50,32 @@
             position: fixed;
             top: 0; left: 0; right: 0;
             height: 26px;
-            background: #2a2a2a;
-            border-bottom: 1px solid #444444;
+            background: #141414;
+            border-bottom: 1px solid #2b2b2b;
             align-items: center;
             padding: 0 6px;
             gap: 4px;
             z-index: 1500;
         }
         .tab-item {
-            background: #1e1e1e;
-            color: #aaaaaa;
+            background: #161616;
+            color: #9a9a9a;
             font-size: 11px;
             padding: 2px 8px;
-            border: 1px solid #3d3d3d;
+            border: 1px solid #2d2d2d;
             border-radius: 2px;
             cursor: pointer;
             display: flex;
             align-items: center;
             gap: 6px;
         }
-        .tab-item.active { background: #3c3c3c; color: #ffffff; font-weight: 700; border-color: #555555; }
+        .tab-item.active { background: #272727; color: #ffffff; font-weight: 700; border-color: #3a3a3a; }
         .tab-item .close-btn { color: #ff5555; cursor: pointer; font-weight: bold; }
         .tab-item .close-btn:hover { color: #ff8888; }
         #add-tab-btn {
-            background: #3c3c3c;
+            background: #242424;
             color: #ffffff;
-            border: 1px solid #555555;
+            border: 1px solid #3a3a3a;
             padding: 1px 6px;
             cursor: pointer;
             font-size: 11px;
@@ -83,7 +83,7 @@
             border-radius: 2px;
             font-family: var(--tricky-font);
         }
-        #add-tab-btn:hover { background: #505050; }
+        #add-tab-btn:hover { background: #333333; }
 
         #drag-overlay {
             display: none;
@@ -112,9 +112,9 @@
         }
         .toast-msg {
             pointer-events: auto;
-            background: #1a1a1a;
+            background: #141414;
             color: #ffffff;
-            border: 1px solid #666666;
+            border: 1px solid #3a3a3a;
             padding: 6px 10px;
             font-size: 11px;
             font-family: var(--tricky-font);
@@ -138,10 +138,10 @@
             position: fixed;
             bottom: 0; left: 0; right: 0;
             height: 52px;
-            background: #2a2a2a;
+            background: #141414;
             color: #cccccc;
             font-size: 11px;
-            border-top: 1px solid #444444;
+            border-top: 1px solid #2b2b2b;
             padding: 4px 8px;
             box-sizing: border-box;
             flex-direction: column;
@@ -154,20 +154,20 @@
             font-family: var(--tricky-font);
             font-size: 11px;
             font-weight: 500;
-            background: #3c3c3c;
+            background: #242424;
             color: #ffffff;
-            border: 1px solid #555555;
+            border: 1px solid #3a3a3a;
             padding: 1px 6px;
             cursor: pointer;
             border-radius: 2px;
         }
-        #bottom-bar button:hover { background: #505050; }
+        #bottom-bar button:hover { background: #333333; }
 
         #more-panel {
             display: none;
             gap: 6px;
-            background: #222222;
-            border: 1px solid #444444;
+            background: #171717;
+            border: 1px solid #2b2b2b;
             padding: 4px;
             border-radius: 3px;
         }
@@ -175,19 +175,54 @@
         .vbox-stats { display: flex; align-items: center; gap: 8px; margin-left: auto; }
         .stat-badge {
             display: flex; align-items: center; gap: 5px;
-            background: #1e1e1e; border: 1px solid #3d3d3d;
-            padding: 1px 6px; border-radius: 3px; font-size: 10px; color: #aaaaaa;
+            background: #161616; border: 1px solid #2d2d2d;
+            padding: 1px 6px; border-radius: 3px; font-size: 10px; color: #9a9a9a;
             cursor: pointer;
             transition: border-color 0.2s, background 0.2s;
         }
-        .stat-badge:hover { border-color: #888888; background: #252525; }
+        .stat-badge:hover { border-color: #555555; background: #1f1f1f; }
         .led {
             width: 7px; height: 7px; border-radius: 50%;
             background: #aaaaaa; box-shadow: 0 0 4px #aaaaaa;
             transition: background 0.3s, box-shadow 0.3s;
         }
-        .led.alert { background: #ffffff; box-shadow: 0 0 5px #ffffff; }
+        .led.alert { background: #ffcc00; box-shadow: 0 0 5px #ffcc00; }
         .bar-info { margin-left: auto; font-size: 11px; color: #777777; }
+        [hidden] { display: none !important; }
+        .stats-warning {
+            position: relative;
+            display: inline-flex; align-items: center; justify-content: center;
+            color: #ffcc00; font-size: 13px; line-height: 1;
+            cursor: help; outline: none;
+        }
+        .stats-warning:focus-visible { text-shadow: 0 0 6px #ffcc00; }
+        .stats-warning::after {
+            content: attr(data-tooltip);
+            position: absolute;
+            bottom: calc(100% + 7px);
+            right: -4px;
+            min-width: 240px;
+            max-width: 340px;
+            padding: 6px 8px;
+            background: #101010;
+            border: 1px solid #5a4a00;
+            border-radius: 3px;
+            color: #ffdd66;
+            font-size: 10px;
+            font-family: var(--tricky-font);
+            white-space: pre-line;
+            text-align: left;
+            box-shadow: 0 4px 14px rgba(0,0,0,0.9);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            z-index: 5000;
+            transition: opacity 0.15s;
+        }
+        .stats-warning:hover::after, .stats-warning:focus::after {
+            opacity: 1;
+            visibility: visible;
+        }
 
         .gtk-modal {
             display: none;
@@ -196,8 +231,8 @@
             transform: translate(-50%, -50%);
             width: 620px;
             max-height: 420px;
-            background: #1a1a1a;
-            border: 1px solid #444444;
+            background: #141414;
+            border: 1px solid #2b2b2b;
             box-shadow: 0 0 20px rgba(0,0,0,0.8);
             z-index: 3000;
             padding: 8px 12px 12px 12px;
@@ -243,19 +278,19 @@
 
         .gtk-table { width: 100%; border-collapse: collapse; font-size: 11px; }
         .gtk-table th, .gtk-table td { border: 1px solid #333333; padding: 4px 6px; text-align: left; }
-        .gtk-table th { background: #2a2a2a; color: #ffffff; font-weight: 700; }
+        .gtk-table th { background: #1c1c1c; color: #ffffff; font-weight: 700; }
         .action-btn {
             font-family: var(--tricky-font);
             font-size: 10px;
-            background: #3c3c3c;
+            background: #242424;
             color: #ffffff;
-            border: 1px solid #555555;
+            border: 1px solid #3a3a3a;
             padding: 1px 5px;
             cursor: pointer;
             border-radius: 2px;
             margin-right: 2px;
         }
-        .action-btn:hover { background: #505050; }
+        .action-btn:hover { background: #333333; }
 
         ::-webkit-scrollbar { width: 0px; display: none; }
     </style>
@@ -276,6 +311,8 @@
         <div class="bar-row">
             <label>tricky-ssh</label>
             <div class="vbox-stats">
+                <span id="stats-warning" class="stats-warning" tabindex="0" role="img"
+                      aria-label="No resource warnings" hidden>⚠</span>
                 <div class="stat-badge" onclick="openCpuModal()" title="Click for CPU stats & graph">
                     <span id="cpu-led" class="led"></span>
                     <span>CPU: <b id="cpu-val" style="color:#fff;">0%</b></span>
@@ -1059,6 +1096,34 @@
             } catch (e) {}
         }
 
+        function updateStatsWarning(data, ramPct, diskPct) {
+            const icon = document.getElementById('stats-warning');
+            if (!icon) return;
+
+            const reasons = [];
+            if (data.cpu > 70) {
+                reasons.push(`CPU: ${data.cpu}% (limit 70%)`);
+            }
+            if (ramPct > 80) {
+                reasons.push(`RAM: ${data.mem_used}/${data.mem_total} MB (${ramPct.toFixed(0)}%, limit 80%)`);
+            }
+            if (diskPct > 85) {
+                reasons.push(`DISK: ${data.disk_used}/${data.disk_total} GB (${diskPct.toFixed(0)}%, limit 85%)`);
+            }
+
+            if (reasons.length === 0) {
+                icon.hidden = true;
+                icon.removeAttribute('data-tooltip');
+                icon.setAttribute('aria-label', 'No resource warnings');
+                return;
+            }
+
+            const message = 'High resource usage:\n' + reasons.join('\n');
+            icon.hidden = false;
+            icon.dataset.tooltip = message;
+            icon.setAttribute('aria-label', message);
+        }
+
         async function updateStats() {
             if (!menuOpen || activeTabIndex < 0) return;
             try {
@@ -1083,6 +1148,7 @@
                     document.getElementById('disk-val').innerText = data.disk_used + '/' + data.disk_total + ' GB';
                     const diskPct = (data.disk_used / (data.disk_total || 1)) * 100;
                     document.getElementById('disk-led').className = 'led ' + (diskPct > 85 ? 'alert' : '');
+                    updateStatsWarning(data, ramPct, diskPct);
 
                     if (document.getElementById('cpu-modal').style.display === 'block') updateCpuModalUI();
                     if (document.getElementById('ram-modal').style.display === 'block') updateRamModalUI();

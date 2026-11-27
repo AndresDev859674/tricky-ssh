@@ -14,7 +14,6 @@ func TestResolveCommandIncludesSecurityOptions(t *testing.T) {
 		Options: []string{
 			"PasswordAuthentication=no",
 			"KbdInteractiveAuthentication=no",
-			"ClearAllForwardAddresses=yes",
 			"ForwardAgent=no",
 			"ForwardX11=no",
 			"ExitOnForwardFailure=yes",
@@ -29,7 +28,6 @@ func TestResolveCommandIncludesSecurityOptions(t *testing.T) {
 		"ssh", "-tt", "-o", "ServerAliveInterval=30", "-p", "22",
 		"-o", "PasswordAuthentication=no",
 		"-o", "KbdInteractiveAuthentication=no",
-		"-o", "ClearAllForwardAddresses=yes",
 		"-o", "ForwardAgent=no",
 		"-o", "ForwardX11=no",
 		"-o", "ExitOnForwardFailure=yes",
