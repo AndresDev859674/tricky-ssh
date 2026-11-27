@@ -1,7 +1,20 @@
+FROM golang:1.27-alpine AS builder
+
+WORKDIR /src
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY cmd ./cmd
+COPY internal ./internal
+COPY web ./web
+
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh-server ./cmd/tricky-ssh-server \
+ && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh ./cmd/tricky-ssh
+
 FROM alpine:latest
 
-ENV PYTHONUNBUFFERED=1 \
-    TRICKY_MODE=public \
+ENV TRICKY_MODE=public \
     TRICKY_SSH_SERVER=localhost:22 \
     TRICKY_PORT=8000 \
     TRICKY_WORKSPACE=/workspace \
@@ -10,10 +23,11 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Core runtime and development tools.
+# Runtime and practical development tools. The web server and companion CLI
+# are static Go binaries, so Python and a C compiler toolchain are not needed
+# to run tricky-ssh (build-base is kept for in-container development).
 RUN apk add --no-cache \
       ca-certificates \
-      python3 \
       bash \
       fish \
       openssh \
@@ -47,22 +61,20 @@ RUN apk add --no-cache \
       alsa-utils \
     || echo "Warning: some optional packages could not be installed" >&2
 
-COPY main.py server.py /app/
-COPY src /app/src
+COPY --from=builder /out/tricky-ssh-server /usr/local/bin/tricky-ssh-server
+COPY --from=builder /out/tricky-ssh /usr/local/bin/tricky-ssh
 
-RUN gcc -O2 /app/src/cli/tricky-ssh.c -o /usr/local/bin/tricky-ssh -lm \
- && chmod +x /usr/local/bin/tricky-ssh \
- && mkdir -p /etc/fish/conf.d \
- && printf '%s\n' \
-      'alias reboot="tricky-ssh --reboot"' \
-      'alias shutdown="tricky-ssh --shutdown"' \
-      'alias r-shell="tricky-ssh --r-shell"' \
-      > /etc/fish/conf.d/tricky_aliases.fish
+RUN mkdir -p /etc/fish/conf.d \
+  && printf '%s\n' \
+       'alias reboot="tricky-ssh --reboot"' \
+       'alias shutdown="tricky-ssh --shutdown"' \
+       'alias r-shell="tricky-ssh --r-shell"' \
+       > /etc/fish/conf.d/tricky_aliases.fish
 
 COPY docker/entrypoint.sh /usr/local/bin/tricky-entrypoint
 RUN chmod +x /usr/local/bin/tricky-entrypoint \
- && mkdir -p /var/run/sshd /tmp/runtime-root /workspace \
- && chmod 700 /tmp/runtime-root
+  && mkdir -p /var/run/sshd /tmp/runtime-root /workspace \
+  && chmod 700 /tmp/runtime-root
 
 EXPOSE 22 8000
 

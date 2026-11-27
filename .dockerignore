@@ -2,7 +2,9 @@
 .forgejo/
 __pycache__/
 **/__pycache__/
+*.py
 *.pyc
+bin/
 images/
 passing/
 FAQ.md

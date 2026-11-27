@@ -49,5 +49,5 @@ if [ "$#" -eq 0 ]; then
     set -- "--$MODE" --ssh-server "$SSH_SERVER"
 fi
 
-printf 'Starting: python3 /app/main.py %s\n' "$*"
-exec python3 /app/main.py "$@"
+printf 'Starting: tricky-ssh-server %s\n' "$*"
+exec /usr/local/bin/tricky-ssh-server "$@"

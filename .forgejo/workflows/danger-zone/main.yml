@@ -1,0 +1,193 @@
+name: Tricky SSH Experiment
+
+on:
+  push:
+    branches:
+      - main
+
+  workflow_dispatch:
+
+jobs:
+  run-tricky-ssh:
+    runs-on: put-your-runner
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+
+      - name: Install dependencies, GNU & SSH utilities
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update || true
+          sudo apt-get install -y \
+            fish \
+            cmatrix \
+            cmake \
+            gcc \
+            g++ \
+            build-essential \
+            git \
+            curl \
+            wget \
+            openssh-server \
+            tmux \
+            htop \
+            nano \
+            vim \
+            tree \
+            jq \
+            unzip \
+            tar \
+            procps \
+            pulseaudio \
+            alsa-utils \
+            libasound2-plugins \
+            mpv \
+            ffmpeg \
+            sox \
+            gdb \
+            espeak-ng \
+            chafa \
+            libsixel-bin \
+            stress-ng \
+            imagemagick || true
+
+          # Download official fastfetch deb directly from GitHub releases
+          curl -sL https://github.com/fastfetch-cli/fastfetch/releases/latest/download/fastfetch-linux-amd64.deb -o /tmp/fastfetch.deb
+          sudo dpkg -i /tmp/fastfetch.deb || sudo apt-get install -f -y
+          rm -f /tmp/fastfetch.deb
+
+      - name: Build and install tricky-ssh Go binaries
+        run: |
+          go build -trimpath -o /tmp/tricky-ssh ./cmd/tricky-ssh
+          go build -trimpath -o /tmp/tricky-ssh-server ./cmd/tricky-ssh-server
+          sudo install -m 0755 /tmp/tricky-ssh /usr/local/bin/tricky-ssh
+          sudo install -m 0755 /tmp/tricky-ssh-server /usr/local/bin/tricky-ssh-server
+
+          # Create system aliases for fish shell
+          sudo mkdir -p /etc/fish/conf.d
+          cat << 'EOF' > /tmp/tricky_aliases.fish
+          alias reboot="tricky-ssh --reboot"
+          alias shutdown="tricky-ssh --shutdown"
+          alias r-shell="tricky-ssh --r-shell"
+          EOF
+          sudo install -m 0644 /tmp/tricky_aliases.fish /etc/fish/conf.d/tricky_aliases.fish
+
+      - name: Configure SSH server for remote tmux access
+        run: |
+          echo "root:tricky" | sudo chpasswd
+          sudo mkdir -p /var/run/sshd
+          
+          sudo sed -i 's/#PermitRootLogin prohibit-password/PermitRootLogin yes/' /etc/ssh/sshd_config
+          sudo sed -i 's/#PasswordAuthentication yes/PasswordAuthentication yes/' /etc/ssh/sshd_config
+          
+          sudo service ssh start || sudo /usr/sbin/sshd
+
+      - name: Setup virtual audio & run server
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          export XDG_RUNTIME_DIR=/tmp/runtime-root
+          mkdir -p $XDG_RUNTIME_DIR
+          chmod 700 $XDG_RUNTIME_DIR
+
+          cat << 'EOF' | sudo tee /etc/asound.conf > /dev/null
+          pcm.!default {
+              type pulse
+          }
+          ctl.!default {
+              type pulse
+          }
+          EOF
+
+          pulseaudio --start --exit-idle-time=-1 --realtime=false >/dev/null 2>&1 || true
+          pactl load-module module-null-sink sink_name=VirtualSink >/dev/null 2>&1 || true
+          pactl set-default-sink VirtualSink >/dev/null 2>&1 || true
+
+          /usr/local/bin/tricky-ssh-server --public --ssh-server root@localhost:22 > server.log 2>&1 &
+          sleep 2
+          cat server.log || true
+
+          echo "=================================================="
+          echo " Public access"
+          echo " Web terminal: open (no password)  |  Root SSH password: tricky"
+          echo "=================================================="
+          PUBLIC_IP=$(curl -fsS https://api.ipify.org || curl -fsS https://ifconfig.me/ip || true)
+          if [ -n "$PUBLIC_IP" ]; then
+            echo "Detected public IP: $PUBLIC_IP (direct access usually NOT reachable on hosted runners/NAT)"
+          fi
+
+          # Auto-install cloudflared
+          if ! command -v cloudflared >/dev/null 2>&1; then
+            echo "Installing cloudflared..."
+            ARCH=$(uname -m)
+            case "$ARCH" in
+              x86_64|amd64) CF_URL="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64" ;;
+              aarch64|arm64) CF_URL="https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-arm64" ;;
+              *) CF_URL="" ;;
+            esac
+            if [ -n "$CF_URL" ]; then
+              curl -fsSL "$CF_URL" -o /tmp/cloudflared && chmod +x /tmp/cloudflared && (sudo mv /tmp/cloudflared /usr/local/bin/cloudflared 2>/dev/null || mv /tmp/cloudflared /usr/local/bin/cloudflared || true)
+            fi
+          fi
+
+          # Expose the web terminal (port 8000) via a backgrounded tunnel so the site is reachable.
+          # set +e: this section must never abort the step (grep/nohup may return non-zero).
+          set +e
+          WEB_TUNNEL_LOG=/tmp/tricky-web-tunnel.log
+          if command -v cloudflared >/dev/null 2>&1; then
+            nohup cloudflared tunnel --url http://127.0.0.1:8000 --no-autoupdate > "$WEB_TUNNEL_LOG" 2>&1 &
+            echo $! > /tmp/tricky-web-tunnel.pid 2>/dev/null || true
+            echo "Web terminal tunnel starting in the background (log: $WEB_TUNNEL_LOG)"
+          elif command -v bore >/dev/null 2>&1; then
+            nohup bore local 8000 --to bore.pub > "$WEB_TUNNEL_LOG" 2>&1 &
+            echo $! > /tmp/tricky-web-tunnel.pid 2>/dev/null || true
+            echo "Web terminal tunnel starting in the background via bore (log: $WEB_TUNNEL_LOG)"
+          else
+            echo "WARNING: no cloudflared/bore available; web terminal only reachable via direct IP (usually not on NAT)"
+          fi
+
+          # Poll the log for the tunnel URL (cloudflared may take a few seconds to provision it)
+          WEB_URL=""
+          for i in $(seq 1 15); do
+            if [ -f "$WEB_TUNNEL_LOG" ]; then
+              WEB_URL=$(grep -oE 'https://[a-zA-Z0-9.-]+\.trycloudflare\.com[^ |]*' "$WEB_TUNNEL_LOG" 2>/dev/null | head -1) || true
+              if [ -z "$WEB_URL" ]; then
+                WEB_URL=$(grep -oE 'https?://[a-zA-Z0-9.-]+\.bore\.pub[^ |]*' "$WEB_TUNNEL_LOG" 2>/dev/null | head -1) || true
+              fi
+            fi
+            if [ -n "$WEB_URL" ]; then break; fi
+            sleep 1
+          done
+
+          echo "--------------------------------------------------"
+          echo " Web terminal URL (also in $WEB_TUNNEL_LOG):"
+          if [ -n "$WEB_URL" ]; then
+            echo "$WEB_URL"
+          else
+            echo "(not yet available — check $WEB_TUNNEL_LOG)"
+            tail -n 5 "$WEB_TUNNEL_LOG" 2>/dev/null || true
+          fi
+          echo "--------------------------------------------------"
+
+          # Re-enable exit-on-error for the SSH tunnel (it must keep the action alive)
+          set -e
+
+          echo "--------------------------------------------------"
+          echo "Starting SSH tunnel (port 22) - use the printed SSH endpoint (foreground, keeps the action alive)"
+          echo "--------------------------------------------------"
+          if command -v cloudflared >/dev/null 2>&1; then
+            # Expose SSH via cloudflared. On client: cloudflared access tcp --hostname <host> --url localhost:2222
+            cloudflared tunnel --url tcp://127.0.0.1:22 --no-autoupdate
+          elif command -v bore >/dev/null 2>&1; then
+            bore local 22 --to bore.pub
+          else
+            echo "cloudflared unavailable; falling back to localhost.run SSH reverse tunnel"
+            ssh -T -o StrictHostKeyChecking=no -o ServerAliveInterval=30 -R 0:127.0.0.1:22 nokey@localhost.run
+          fi
