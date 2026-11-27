@@ -139,7 +139,7 @@ Open `http://localhost:8000`. With the default `TRICKY_SECURE=1`, the container 
 
 The non-root account is added to `wheel` and given `SSH_PASSWORD` as its password, so `sudo <command>` works from the web terminal. sshd prints a short "avoid root" warning from `/etc/motd` at login; edit that file inside the container to change it.
 
-The CPU, RAM and DISK badges are cgroup/container-aware: inside Docker they report the container's CPU quota and usage, memory limit and usage, and the size of its own root filesystem instead of the host's numbers. When no limit is configured, the host total is used as the capacity.
+The CPU, RAM and DISK badges report the host's numbers, matching tools like `htop` even when the server runs in Docker. CPU usage is sampled from `/proc/stat` between UI refreshes (not the lagging load average), and RAM usage is `MemTotal - MemFree - Buffers - Cached`, so page cache is not counted as used.
 
 Pass `COMPLETE=1` at build time for the full interactive image: both root and the non-root user log in with **zsh** and **Starship**, plus fzf, fd, ripgrep, bat, eza, lazygit, micro, and zsh autosuggestions/syntax highlighting.
 

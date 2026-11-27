@@ -60,13 +60,22 @@ func statfsGB(path string, digits int) (total, free float64) {
 		roundTo(float64(st.Bavail)*float64(blockSize)/div, digits)
 }
 
-func parseMeminfo() (total, avail, free int) {
+type meminfoSample struct {
+	total   int
+	avail   int
+	free    int
+	buffers int
+	cached  int
+}
+
+func parseMeminfo() meminfoSample {
 	file, err := os.Open("/proc/meminfo")
 	if err != nil {
-		return 0, 0, 0
+		return meminfoSample{}
 	}
 	defer file.Close()
 	scanner := bufio.NewScanner(file)
+	var sample meminfoSample
 	for scanner.Scan() {
 		line := scanner.Text()
 		fields := strings.Fields(line)
@@ -79,14 +88,18 @@ func parseMeminfo() (total, avail, free int) {
 		}
 		switch {
 		case strings.HasPrefix(line, "MemTotal:"):
-			total = value / 1024
+			sample.total = value / 1024
 		case strings.HasPrefix(line, "MemAvailable:"):
-			avail = value / 1024
+			sample.avail = value / 1024
 		case strings.HasPrefix(line, "MemFree:"):
-			free = value / 1024
+			sample.free = value / 1024
+		case strings.HasPrefix(line, "Buffers:"):
+			sample.buffers = value / 1024
+		case strings.HasPrefix(line, "Cached:"):
+			sample.cached = value / 1024
 		}
 	}
-	return total, avail, free
+	return sample
 }
 
 func countSockets() int {
@@ -139,40 +152,34 @@ func loadAverage() ([]float64, float64, int) {
 	return loads, pct, cpus
 }
 
+// htopMemoryUsed matches the "Mem" number in htop/free: physical memory minus
+// free space, buffers and page cache. MemTotal - MemAvailable is deliberately
+// not used because it reports a much smaller number on busy machines.
+func htopMemoryUsed(mem meminfoSample) int {
+	used := mem.total - mem.free - mem.buffers - mem.cached
+	if used < 0 {
+		used = mem.total - mem.avail
+	}
+	if used < 0 {
+		return 0
+	}
+	return used
+}
+
 func systemStats() systemStatsPayload {
-	memTotal, memAvail, memFree := parseMeminfo()
-	memUsed := memTotal - memAvail
-	if memUsed < 0 {
-		memUsed = 0
-	}
-	if cgroupMem, ok := cgroupMemoryStats(memTotal); ok {
-		memUsed = cgroupMem.used
-		memTotal = cgroupMem.total
-		memAvail = cgroupMem.avail
-		memFree = cgroupMem.free
-	}
+	mem := parseMeminfo()
+	memUsed := htopMemoryUsed(mem)
 
 	diskTotal, diskFree := statfsGB("/", 1)
 	diskUsed := roundTo(diskTotal-diskFree, 1)
-	if inContainer() {
-		// statfs describes the host filesystem; count this container's files
-		// instead so the badge reflects what the session can actually affect.
-		if used, ok := containerDiskUsageGB("/"); ok {
-			diskUsed = used
-			if diskUsed > diskTotal {
-				diskUsed = diskTotal
-			}
-		}
-	}
 	if diskUsed < 0 {
 		diskUsed = 0
 	}
 
-	loads, hostCPU, hostCPUs := loadAverage()
-	cpuPct, cpus := hostCPU, hostCPUs
-	if cgroupCPU, cpuCount, ok := cgroupCPUSample(); ok {
-		cpuPct = cgroupCPU
-		cpus = cpuCount
+	loads, fallbackCPU, cpus := loadAverage()
+	cpuPct, ok := cpuStatPercent()
+	if !ok {
+		cpuPct = fallbackCPU
 	}
 	return systemStatsPayload{
 		CPU:        cpuPct,
@@ -180,9 +187,9 @@ func systemStats() systemStatsPayload {
 		CPUSockets: countSockets(),
 		LoadAvg:    []float64{roundTo(loads[0], 2), roundTo(loads[1], 2), roundTo(loads[2], 2)},
 		MemUsed:    memUsed,
-		MemAvail:   memAvail,
-		MemFree:    memFree,
-		MemTotal:   memTotal,
+		MemAvail:   mem.avail,
+		MemFree:    mem.free,
+		MemTotal:   mem.total,
 		DiskUsed:   diskUsed,
 		DiskFree:   diskFree,
 		DiskTotal:  diskTotal,
