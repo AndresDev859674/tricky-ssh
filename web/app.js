@@ -484,6 +484,31 @@ function closeFilesModal() {
     document.getElementById('files-modal').style.display = 'none';
 }
 
+const THEME_KEY = 'tricky-ssh-theme';
+
+function applyTheme(theme) {
+    const t = theme === 'grey' ? 'grey' : 'default';
+    document.body.classList.toggle('theme-grey', t === 'grey');
+    try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
+    document.querySelectorAll('input[name="theme"]').forEach(input => {
+        input.checked = input.value === t;
+    });
+}
+
+function initTheme() {
+    let theme = 'default';
+    try { theme = localStorage.getItem(THEME_KEY) || 'default'; } catch (e) {}
+    applyTheme(theme);
+    document.querySelectorAll('input[name="theme"]').forEach(input => {
+        input.addEventListener('change', () => applyTheme(input.value));
+    });
+}
+
+function openConfigModal() {
+    initTheme();
+    document.getElementById('config-modal').style.display = 'block';
+}
+
 async function openSystemModal() {
     const modal = document.getElementById('system-modal');
     modal.style.display = 'block';
@@ -875,3 +900,4 @@ async function initWelcome() {
 
 window.addEventListener('load', initAudio);
 window.addEventListener('load', initWelcome);
+window.addEventListener('load', initTheme);

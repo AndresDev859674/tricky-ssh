@@ -34,10 +34,48 @@
         }
         :root {
             --tricky-font: 'JetBrainsMono Nerd Font Mono', 'JetBrains Mono Nerd Font Mono', 'JetBrains Mono', 'Tricky Nerd Mono', 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+            --bg: #000000;
+            --panel-bg: #141414;
+            --panel-bg-alt: #171717;
+            --panel-border: #2b2b2b;
+            --panel-item-bg: #161616;
+            --panel-item-border: #2d2d2d;
+            --panel-item-active: #272727;
+            --panel-item-active-border: #3a3a3a;
+            --btn-bg: #242424;
+            --btn-border: #3a3a3a;
+            --btn-hover: #333333;
+            --muted: #9a9a9a;
+            --text: #cccccc;
+            --text-strong: #ffffff;
+            --table-head: #1c1c1c;
+            --modal-bg: #141414;
+            --input-bg: #111111;
+            --input-border: #333333;
         }
-        html, body { height: 100%; margin: 0; padding: 0; background: #000000; overflow: hidden; font-family: var(--tricky-font); }
+        body.theme-grey {
+            --bg: #000000;
+            --panel-bg: #2a2a2a;
+            --panel-bg-alt: #222222;
+            --panel-border: #444444;
+            --panel-item-bg: #1e1e1e;
+            --panel-item-border: #3d3d3d;
+            --panel-item-active: #3c3c3c;
+            --panel-item-active-border: #555555;
+            --btn-bg: #3c3c3c;
+            --btn-border: #555555;
+            --btn-hover: #505050;
+            --muted: #aaaaaa;
+            --text: #cccccc;
+            --text-strong: #ffffff;
+            --table-head: #2a2a2a;
+            --modal-bg: #1a1a1a;
+            --input-bg: #111111;
+            --input-border: #333333;
+        }
+        html, body { height: 100%; margin: 0; padding: 0; background: var(--bg); overflow: hidden; font-family: var(--tricky-font); }
         
-        #terminal-container { width: 100vw; height: 100vh; position: relative; background: #000000; }
+        #terminal-container { width: 100vw; height: 100vh; position: relative; background: var(--bg); }
         #terminal-container.with-bar { height: calc(100vh - 52px); }
         #terminal-container.with-tabs { padding-top: 26px; height: calc(100vh - 26px); }
         #terminal-container.with-bar.with-tabs { height: calc(100vh - 78px); }
@@ -50,32 +88,32 @@
             position: fixed;
             top: 0; left: 0; right: 0;
             height: 26px;
-            background: #141414;
-            border-bottom: 1px solid #2b2b2b;
+            background: var(--modal-bg);
+            border-bottom: 1px solid var(--panel-border);
             align-items: center;
             padding: 0 6px;
             gap: 4px;
             z-index: 1500;
         }
         .tab-item {
-            background: #161616;
-            color: #9a9a9a;
+            background: var(--panel-item-bg);
+            color: var(--muted);
             font-size: 11px;
             padding: 2px 8px;
-            border: 1px solid #2d2d2d;
+            border: 1px solid var(--panel-item-border);
             border-radius: 2px;
             cursor: pointer;
             display: flex;
             align-items: center;
             gap: 6px;
         }
-        .tab-item.active { background: #272727; color: #ffffff; font-weight: 700; border-color: #3a3a3a; }
+        .tab-item.active { background: var(--panel-item-active); color: var(--text-strong); font-weight: 700; border-color: var(--panel-item-active-border); }
         .tab-item .close-btn { color: #ff5555; cursor: pointer; font-weight: bold; }
         .tab-item .close-btn:hover { color: #ff8888; }
         #add-tab-btn {
-            background: #242424;
+            background: var(--btn-bg);
             color: #ffffff;
-            border: 1px solid #3a3a3a;
+            border: 1px solid var(--btn-border);
             padding: 1px 6px;
             cursor: pointer;
             font-size: 11px;
@@ -83,7 +121,7 @@
             border-radius: 2px;
             font-family: var(--tricky-font);
         }
-        #add-tab-btn:hover { background: #333333; }
+        #add-tab-btn:hover { background: var(--btn-hover); }
 
         #drag-overlay {
             display: none;
@@ -112,9 +150,9 @@
         }
         .toast-msg {
             pointer-events: auto;
-            background: #141414;
+            background: var(--modal-bg);
             color: #ffffff;
-            border: 1px solid #3a3a3a;
+            border: 1px solid var(--btn-border);
             padding: 6px 10px;
             font-size: 11px;
             font-family: var(--tricky-font);
@@ -138,10 +176,10 @@
             position: fixed;
             bottom: 0; left: 0; right: 0;
             height: 52px;
-            background: #141414;
-            color: #cccccc;
+            background: var(--modal-bg);
+            color: var(--text);
             font-size: 11px;
-            border-top: 1px solid #2b2b2b;
+            border-top: 1px solid var(--panel-border);
             padding: 4px 8px;
             box-sizing: border-box;
             flex-direction: column;
@@ -154,20 +192,20 @@
             font-family: var(--tricky-font);
             font-size: 11px;
             font-weight: 500;
-            background: #242424;
+            background: var(--btn-bg);
             color: #ffffff;
-            border: 1px solid #3a3a3a;
+            border: 1px solid var(--btn-border);
             padding: 1px 6px;
             cursor: pointer;
             border-radius: 2px;
         }
-        #bottom-bar button:hover { background: #333333; }
+        #bottom-bar button:hover { background: var(--btn-hover); }
 
         #more-panel {
             display: none;
             gap: 6px;
-            background: #171717;
-            border: 1px solid #2b2b2b;
+            background: var(--panel-bg-alt);
+            border: 1px solid var(--panel-border);
             padding: 4px;
             border-radius: 3px;
         }
@@ -175,12 +213,12 @@
         .spec-stats { display: flex; align-items: center; gap: 8px; margin-left: auto; }
         .stat-badge {
             display: flex; align-items: center; gap: 5px;
-            background: #161616; border: 1px solid #2d2d2d;
-            padding: 1px 6px; border-radius: 3px; font-size: 10px; color: #9a9a9a;
+            background: var(--panel-item-bg); border: 1px solid var(--panel-item-border);
+            padding: 1px 6px; border-radius: 3px; font-size: 10px; color: var(--muted);
             cursor: pointer;
             transition: border-color 0.2s, background 0.2s;
         }
-        .stat-badge:hover { border-color: #555555; background: #1f1f1f; }
+        .stat-badge:hover { border-color: #555555; background: var(--btn-hover); }
         .led {
             width: 7px; height: 7px; border-radius: 50%;
             background: #aaaaaa; box-shadow: 0 0 4px #aaaaaa;
@@ -239,8 +277,8 @@
         .welcome-modal {
             width: min(760px, calc(100vw - 48px));
             min-height: 280px;
-            background: #141414;
-            border: 1px solid #2b2b2b;
+            background: var(--modal-bg);
+            border: 1px solid var(--panel-border);
             box-shadow: 0 0 24px rgba(0,0,0,0.85);
             border-radius: 4px;
             display: grid;
@@ -280,7 +318,7 @@
             font-size: 20px;
         }
         .welcome-content p { margin: 0 0 10px 0; }
-        .welcome-content .welcome-note { color: #9a9a9a; }
+        .welcome-content .welcome-note { color: var(--muted); }
         .welcome-actions {
             display: flex;
             justify-content: flex-end;
@@ -290,7 +328,7 @@
         .welcome-actions .action-btn { padding: 4px 8px; font-size: 11px; }
         @media (max-width: 720px) {
             .welcome-modal { grid-template-columns: 1fr; }
-            .welcome-left { border-right: none; border-bottom: 1px solid #2b2b2b; }
+            .welcome-left { border-right: none; border-bottom: 1px solid var(--panel-border); }
             .welcome-logo { width: 120px; height: 120px; }
         }
 
@@ -301,12 +339,12 @@
             transform: translate(-50%, -50%);
             width: 620px;
             max-height: 420px;
-            background: #141414;
-            border: 1px solid #2b2b2b;
+            background: var(--modal-bg);
+            border: 1px solid var(--panel-border);
             box-shadow: 0 0 20px rgba(0,0,0,0.8);
             z-index: 3000;
             padding: 8px 12px 12px 12px;
-            color: #cccccc;
+            color: var(--text);
             border-radius: 3px;
         }
         .modal-header {
@@ -317,8 +355,8 @@
             margin-bottom: 6px;
         }
         .modal-path-input {
-            background: #111111;
-            border: 1px solid #333333;
+            background: var(--input-bg);
+            border: 1px solid var(--input-border);
             color: #ffffff;
             font-family: var(--tricky-font);
             font-size: 11px;
@@ -340,27 +378,39 @@
         .modal-close-btn:hover { color: #ffffff; }
 
         .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; font-size: 11px; }
-        .stats-card { background: #111111; border: 1px solid #333333; padding: 6px; border-radius: 2px; }
+        .stats-card { background: var(--input-bg); border: 1px solid var(--input-border); padding: 6px; border-radius: 2px; }
         .stats-card label { color: #777; display: block; font-size: 10px; }
         .stats-card span { color: #ffffff; font-weight: 700; font-size: 12px; }
 
         .sparkline-canvas { width: 100%; height: 110px; background: #0d0d0d; border: 1px solid #2a2a2a; border-radius: 2px; margin-top: 4px; }
 
         .gtk-table { width: 100%; border-collapse: collapse; font-size: 11px; }
-        .gtk-table th, .gtk-table td { border: 1px solid #333333; padding: 4px 6px; text-align: left; }
-        .gtk-table th { background: #1c1c1c; color: #ffffff; font-weight: 700; }
+        .gtk-table th, .gtk-table td { border: 1px solid var(--input-border); padding: 4px 6px; text-align: left; }
+        .gtk-table th { background: var(--table-head); color: #ffffff; font-weight: 700; }
+
+        .config-modal { width: 680px; max-height: 460px; }
+        .config-layout { display: grid; grid-template-columns: 180px 1fr; gap: 12px; min-height: 300px; }
+        .config-sidebar { border: 1px solid var(--panel-border); background: var(--panel-bg-alt); padding: 8px; border-radius: 3px; }
+        .config-sidebar-title { color: var(--text-strong); font-size: 11px; font-weight: 700; margin-bottom: 8px; padding: 2px 4px; }
+        .config-nav { width: 100%; text-align: left; font-family: var(--tricky-font); font-size: 11px; background: transparent; color: var(--text); border: 1px solid transparent; padding: 5px 6px; cursor: pointer; border-radius: 2px; }
+        .config-nav.active, .config-nav:hover { background: var(--btn-bg); border-color: var(--btn-border); color: var(--text-strong); }
+        .config-content { border: 1px solid var(--panel-border); background: var(--panel-bg-alt); padding: 12px; border-radius: 3px; }
+        .config-section-title { color: var(--text-strong); font-weight: 700; font-size: 12px; margin-bottom: 10px; }
+        .config-option { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; color: var(--text); cursor: pointer; }
+        .config-option input { accent-color: #ffffff; }
+        .config-hint { margin-top: 14px; color: var(--muted); font-size: 11px; line-height: 1.5; }
         .action-btn {
             font-family: var(--tricky-font);
             font-size: 10px;
-            background: #242424;
+            background: var(--btn-bg);
             color: #ffffff;
-            border: 1px solid #3a3a3a;
+            border: 1px solid var(--btn-border);
             padding: 1px 5px;
             cursor: pointer;
             border-radius: 2px;
             margin-right: 2px;
         }
-        .action-btn:hover { background: #333333; }
+        .action-btn:hover { background: var(--btn-hover); }
 
         ::-webkit-scrollbar { width: 0px; display: none; }
     </style>
@@ -418,6 +468,7 @@
             <button onclick="restartShell()">[2] Restart Shell</button>
             <button id="audio-btn" onclick="toggleAudio()">[Audio: ON]</button>
             <button onclick="openSystemModal()">[System]</button>
+            <button onclick="openConfigModal()">[Config]</button>
             <button onclick="toggleMoreMenu()">[+] More</button>
 
             <div id="more-panel">
@@ -509,6 +560,28 @@
                 </thead>
                 <tbody id="files-body"></tbody>
             </table>
+        </div>
+    </div>
+
+    <!-- Config Modal -->
+    <div id="config-modal" class="gtk-modal config-modal">
+        <div class="modal-header" style="justify-content: space-between;">
+            <span class="modal-title">Config</span>
+            <span class="modal-close-btn" onclick="closeModal('config-modal')">[x]</span>
+        </div>
+        <div class="config-layout">
+            <div class="config-sidebar">
+                <div class="config-sidebar-title">Tree</div>
+                <button class="config-nav active" data-config-section="appearance">Appearance</button>
+            </div>
+            <div class="config-content">
+                <div class="config-section" data-config-section="appearance">
+                    <div class="config-section-title">Theme</div>
+                    <label class="config-option"><input type="radio" name="theme" value="default"> Default</label>
+                    <label class="config-option"><input type="radio" name="theme" value="grey"> Grey</label>
+                    <!-- Default is the standard theme. Grey is the original pre-05c9aa3324 look. -->
+                </div>
+            </div>
         </div>
     </div>
 
