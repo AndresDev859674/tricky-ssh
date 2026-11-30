@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
+
 	"time"
 
 	"tricky-ssh/internal/audio"
@@ -38,11 +38,12 @@ type Server struct {
 	manager   *pty.Manager
 	sound     *audio.Manager
 	html      []byte
+	appJS     []byte
 	workspace string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
 	}
@@ -50,6 +51,7 @@ func New(manager *pty.Manager, html []byte, sound *audio.Manager) *Server {
 		manager:   manager,
 		sound:     sound,
 		html:      html,
+		appJS:     appJS,
 		workspace: pty.WorkspaceDir(),
 	}
 }
@@ -141,6 +143,11 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(s.html)))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(s.html)
+	case uri == "/app.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(s.appJS)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(s.appJS)
 	case strings.HasPrefix(path, "/api/disk_details"):
 		writeJSON(w, diskDetails(s.workspace), http.StatusOK)
 	case strings.HasPrefix(path, "/api/files/download_dir"):
@@ -630,7 +637,7 @@ func (s *Server) doPost(w http.ResponseWriter, r *http.Request) {
 		}
 		pid := jsonInt(data.PID, 0)
 		if pid > 1 {
-			_ = syscall.Kill(pid, syscall.SIGTERM)
+			_ = killPID(pid)
 		}
 		writeEmpty(w, http.StatusOK)
 	case strings.HasPrefix(path, "/api/upload"):

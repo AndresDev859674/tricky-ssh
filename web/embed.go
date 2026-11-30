@@ -7,3 +7,8 @@ import _ "embed"
 //
 //go:embed index.html
 var Page string
+
+// AppJS is the browser application script served at /app.js.
+//
+//go:embed app.js
+var AppJS string
