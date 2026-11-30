@@ -224,6 +224,76 @@
             visibility: visible;
         }
 
+        .welcome-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0, 0, 0, 0.72);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 3500;
+            padding: 24px;
+            box-sizing: border-box;
+        }
+        .welcome-overlay[hidden] { display: none !important; }
+        .welcome-modal {
+            width: min(760px, calc(100vw - 48px));
+            min-height: 280px;
+            background: #141414;
+            border: 1px solid #2b2b2b;
+            box-shadow: 0 0 24px rgba(0,0,0,0.85);
+            border-radius: 4px;
+            display: grid;
+            grid-template-columns: 220px 1fr;
+            overflow: hidden;
+        }
+        .welcome-left {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #101010;
+            border-right: 1px solid #2b2b2b;
+            padding: 24px;
+        }
+        .welcome-logo {
+            width: 160px;
+            height: 160px;
+            object-fit: contain;
+            image-rendering: auto;
+        }
+        .welcome-right {
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            min-width: 0;
+        }
+        .welcome-content {
+            flex: 1;
+            color: #d0d0d0;
+            font-size: 12px;
+            line-height: 1.6;
+        }
+        .welcome-content h1, .welcome-content h2, .welcome-content h3 {
+            margin: 0 0 10px 0;
+            color: #ffffff;
+            font-size: 20px;
+        }
+        .welcome-content p { margin: 0 0 10px 0; }
+        .welcome-content .welcome-note { color: #9a9a9a; }
+        .welcome-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: auto;
+        }
+        .welcome-actions .action-btn { padding: 4px 8px; font-size: 11px; }
+        @media (max-width: 720px) {
+            .welcome-modal { grid-template-columns: 1fr; }
+            .welcome-left { border-right: none; border-bottom: 1px solid #2b2b2b; }
+            .welcome-logo { width: 120px; height: 120px; }
+        }
+
         .gtk-modal {
             display: none;
             position: fixed;
@@ -297,6 +367,21 @@
 </head>
 <body>
     <div id="toast-container"></div>
+
+    <div id="welcome-overlay" class="welcome-overlay" hidden>
+        <div class="welcome-modal" role="dialog" aria-modal="true" aria-label="Welcome">
+            <div class="welcome-left">
+                <img src="/images/logo.png" alt="tricky-ssh logo" class="welcome-logo" />
+            </div>
+            <div class="welcome-right">
+                <div id="welcome-content" class="welcome-content"></div>
+                <div class="welcome-actions">
+                    <button id="welcome-dont-show" class="action-btn">[do not show again]</button>
+                    <button id="welcome-close" class="action-btn">[close]</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <div id="tab-bar">
         <div id="tabs-list" style="display:flex; gap:4px;"></div>

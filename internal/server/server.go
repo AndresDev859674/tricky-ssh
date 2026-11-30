@@ -35,24 +35,28 @@ func logf(format string, args ...any) {
 
 // Server serves the web terminal and its JSON API.
 type Server struct {
-	manager   *pty.Manager
-	sound     *audio.Manager
-	html      []byte
-	appJS     []byte
-	workspace string
+	manager     *pty.Manager
+	sound       *audio.Manager
+	html        []byte
+	appJS       []byte
+	welcomeHTML []byte
+	welcome     bool
+	workspace   string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, appJS []byte, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, welcomeHTML []byte, welcome bool, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
 	}
 	return &Server{
-		manager:   manager,
-		sound:     sound,
-		html:      html,
-		appJS:     appJS,
-		workspace: pty.WorkspaceDir(),
+		manager:     manager,
+		sound:       sound,
+		html:        html,
+		appJS:       appJS,
+		welcomeHTML: welcomeHTML,
+		welcome:     welcome,
+		workspace:   pty.WorkspaceDir(),
 	}
 }
 
@@ -148,6 +152,11 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(s.appJS)))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(s.appJS)
+	case path == "/api/welcome":
+		writeJSON(w, struct {
+			Enabled bool   `json:"enabled"`
+			HTML    string `json:"html"`
+		}{Enabled: s.welcome, HTML: string(s.welcomeHTML)}, http.StatusOK)
 	case strings.HasPrefix(path, "/api/disk_details"):
 		writeJSON(w, diskDetails(s.workspace), http.StatusOK)
 	case strings.HasPrefix(path, "/api/files/download_dir"):

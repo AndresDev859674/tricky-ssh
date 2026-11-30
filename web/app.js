@@ -835,4 +835,43 @@ function toggleAudio() {
     }
 }
 
+const WELCOME_DISMISS_KEY = 'tricky-ssh-welcome-dismissed';
+
+function closeWelcome(remember) {
+    const overlay = document.getElementById('welcome-overlay');
+    if (!overlay) return;
+    if (remember) {
+        try { localStorage.setItem(WELCOME_DISMISS_KEY, '1'); } catch (e) {}
+    }
+    overlay.hidden = true;
+}
+
+async function initWelcome() {
+    const overlay = document.getElementById('welcome-overlay');
+    const content = document.getElementById('welcome-content');
+    const closeBtn = document.getElementById('welcome-close');
+    const dontShowBtn = document.getElementById('welcome-dont-show');
+    if (!overlay || !content) return;
+
+    closeBtn?.addEventListener('click', () => closeWelcome(false));
+    dontShowBtn?.addEventListener('click', () => closeWelcome(true));
+    overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeWelcome(false);
+    });
+
+    let dismissed = false;
+    try { dismissed = localStorage.getItem(WELCOME_DISMISS_KEY) === '1'; } catch (e) {}
+    if (dismissed) return;
+
+    try {
+        const res = await fetch('/api/welcome', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!data.enabled) return;
+        content.innerHTML = data.html || '';
+        overlay.hidden = false;
+    } catch (e) {}
+}
+
 window.addEventListener('load', initAudio);
+window.addEventListener('load', initWelcome);

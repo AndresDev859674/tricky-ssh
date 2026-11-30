@@ -77,6 +77,7 @@ type options struct {
 	sshKey      string
 	sshOpts     stringList
 	port        int
+	welcome     bool
 
 	secure      trackedBool
 	passAuth    trackedString
@@ -100,6 +101,7 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  --ssh-key PATH        private key passed to ssh -i")
 	fmt.Fprintln(out, "  --ssh-opt OPTION      extra ssh -o option, repeatable")
 	fmt.Fprintln(out, "  --port PORT           web server port")
+	fmt.Fprintln(out, "  --welcome             show welcome menu in browser")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "Security options (secure hardening is enabled by default):")
 	fmt.Fprintln(out, "  --secure[=BOOL]       master switch for root/fail2ban/mining hardening")
@@ -290,6 +292,7 @@ func parseOptions(args []string) (options, error) {
 	fs.StringVar(&opts.sshKey, "ssh-key", opts.sshKey, "private key passed to ssh -i")
 	fs.Var(&opts.sshOpts, "ssh-opt", "extra ssh -o option, repeatable (also TRICKY_SSH_OPTS)")
 	fs.IntVar(&opts.port, "port", opts.port, "web server port")
+	fs.BoolVar(&opts.welcome, "welcome", false, "show welcome menu in browser")
 	fs.Var(&opts.secure, "secure", "enable the security defaults (default: true)")
 	fs.Var(&opts.passAuth, "pass-auth", "SSH password authentication: yes or no")
 	fs.Var(&opts.passAuth, "password-authentication", "alias for --pass-auth")
@@ -669,7 +672,7 @@ func Main(args []string) int {
 	}
 	fmt.Println("Press Ctrl+C to stop.")
 
-	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), sound)}
+	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.WelcomeHTML), opts.welcome, sound)}
 	var tunnelDone, proxyDone <-chan struct{}
 	if tunnel != nil {
 		tunnelDone = tunnel.done

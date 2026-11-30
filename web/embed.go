@@ -12,3 +12,8 @@ var Page string
 //
 //go:embed app.js
 var AppJS string
+
+// WelcomeHTML is the welcome menu content served by /api/welcome.
+//
+//go:embed welcome.html
+var WelcomeHTML string
