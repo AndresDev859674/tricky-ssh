@@ -1,11 +1,11 @@
-//go:build cgo
+//go:build cgo && linux
 
 package audio
 
 /*
 #cgo CFLAGS: -std=c11 -O2 -Wall -Wextra -Wno-unused-parameter -D_GNU_SOURCE -D_REENTRANT -fno-strict-aliasing -pthread
-#cgo CFLAGS: -I/usr/include/pipewire-0.3 -I/usr/include/spa-0.2
-#cgo LDFLAGS: -lpipewire-0.3 -lpulse-simple -lpulse -lasound -lmp3lame -lm -pthread
+#cgo CFLAGS: -I/usr/include/pipewire-0.3 -I/usr/include/spa-0.2 -I/usr/local/include/pipewire-0.3 -I/usr/local/include/spa-0.2
+#cgo LDFLAGS: -ldl -lm -pthread
 #include <stdlib.h>
 #include "audio.h"
 */
@@ -14,9 +14,38 @@ import "C"
 import (
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 	"unsafe"
 )
+
+// backendUnavailableReason reports why the configured backend can never
+// start in this build, or "" when it may run. It only considers compile-time
+// support; a compiled-in backend can still fail at runtime if its daemon or
+// shared library is missing.
+func backendUnavailableReason(backend string) string {
+	mask := int(C.ts_audio_native_backends())
+	if mask == 0 {
+		return "this build has no native audio backend; install the PipeWire, PulseAudio, or ALSA development headers and rebuild"
+	}
+	switch strings.ToLower(strings.TrimSpace(backend)) {
+	case "", "auto":
+		return ""
+	case "pipewire", "pw":
+		if mask&C.TS_AUDIO_BACKEND_PIPEWIRE == 0 {
+			return "PipeWire capture support was not compiled into this build; install the PipeWire development headers and rebuild"
+		}
+	case "pulse", "pulseaudio", "pa":
+		if mask&C.TS_AUDIO_BACKEND_PULSE == 0 {
+			return "PulseAudio capture support was not compiled into this build; install the PulseAudio development headers and rebuild"
+		}
+	case "alsa":
+		if mask&C.TS_AUDIO_BACKEND_ALSA == 0 {
+			return "ALSA capture support was not compiled into this build; install the ALSA development headers and rebuild"
+		}
+	}
+	return ""
+}
 
 func openCapture(cfg Config) (*capture, error) {
 	cBackend := C.CString(cfg.Backend)

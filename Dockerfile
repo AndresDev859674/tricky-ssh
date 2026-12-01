@@ -1,12 +1,11 @@
 FROM golang:1.27-alpine AS builder
 
-# The audio layer is native C, so the builder needs a toolchain and the
-# development headers for PipeWire, PulseAudio, ALSA, and LAME.
+# The audio layer is native C, so the builder needs a toolchain. The audio
+# development headers are optional at compile time, but installing them builds
+# every backend into the image. LAME is loaded at runtime and needs no header.
 RUN apk add --no-cache \
       build-base \
-      pkgconf \
       alsa-lib-dev \
-      lame-dev \
       pulseaudio-dev \
       pipewire-dev
 

@@ -1,5 +1,8 @@
 #include "internal.h"
 
+#if TS_HAVE_PIPEWIRE
+
+#include <dlfcn.h>
 #include <errno.h>
 #include <pipewire/pipewire.h>
 #include <pthread.h>
@@ -10,6 +13,99 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+static pthread_once_t pipewire_once = PTHREAD_ONCE_INIT;
+static void *pipewire_handle;
+static char pipewire_error[TS_ERR_LEN];
+
+static __typeof__(&pw_init) p_pw_init;
+static __typeof__(&pw_main_loop_new) p_pw_main_loop_new;
+static __typeof__(&pw_main_loop_destroy) p_pw_main_loop_destroy;
+static __typeof__(&pw_main_loop_get_loop) p_pw_main_loop_get_loop;
+static __typeof__(&pw_main_loop_run) p_pw_main_loop_run;
+static __typeof__(&pw_main_loop_quit) p_pw_main_loop_quit;
+static __typeof__(&pw_context_new) p_pw_context_new;
+static __typeof__(&pw_context_destroy) p_pw_context_destroy;
+static __typeof__(&pw_context_connect) p_pw_context_connect;
+static __typeof__(&pw_core_disconnect) p_pw_core_disconnect;
+static __typeof__(&pw_properties_new) p_pw_properties_new;
+static __typeof__(&pw_properties_set) p_pw_properties_set;
+static __typeof__(&pw_properties_free) p_pw_properties_free;
+static __typeof__(&pw_stream_new) p_pw_stream_new;
+static __typeof__(&pw_stream_destroy) p_pw_stream_destroy;
+static __typeof__(&pw_stream_add_listener) p_pw_stream_add_listener;
+static __typeof__(&pw_stream_connect) p_pw_stream_connect;
+static __typeof__(&pw_stream_dequeue_buffer) p_pw_stream_dequeue_buffer;
+static __typeof__(&pw_stream_queue_buffer) p_pw_stream_queue_buffer;
+
+#define pw_init p_pw_init
+#define pw_main_loop_new p_pw_main_loop_new
+#define pw_main_loop_destroy p_pw_main_loop_destroy
+#define pw_main_loop_get_loop p_pw_main_loop_get_loop
+#define pw_main_loop_run p_pw_main_loop_run
+#define pw_main_loop_quit p_pw_main_loop_quit
+#define pw_context_new p_pw_context_new
+#define pw_context_destroy p_pw_context_destroy
+#define pw_context_connect p_pw_context_connect
+#define pw_core_disconnect p_pw_core_disconnect
+#define pw_properties_new p_pw_properties_new
+#define pw_properties_set p_pw_properties_set
+#define pw_properties_free p_pw_properties_free
+#define pw_stream_new p_pw_stream_new
+#define pw_stream_destroy p_pw_stream_destroy
+#define pw_stream_add_listener p_pw_stream_add_listener
+#define pw_stream_connect p_pw_stream_connect
+#define pw_stream_dequeue_buffer p_pw_stream_dequeue_buffer
+#define pw_stream_queue_buffer p_pw_stream_queue_buffer
+
+static void load_pipewire_once(void) {
+    static const char *names[] = {
+        "libpipewire-0.3.so.0",
+        "libpipewire-0.3.so",
+        "libpipewire-0.3.0.dylib",
+        "libpipewire-0.3.dylib",
+        NULL,
+    };
+    pipewire_handle = ts_dlopen_any(names);
+    if (!pipewire_handle) {
+        snprintf(pipewire_error, sizeof(pipewire_error), "libpipewire-0.3 is not installed");
+        return;
+    }
+    int missing = 0;
+    TS_LOAD(pipewire_handle, p_pw_init, "pw_init");
+    TS_LOAD(pipewire_handle, p_pw_main_loop_new, "pw_main_loop_new");
+    TS_LOAD(pipewire_handle, p_pw_main_loop_destroy, "pw_main_loop_destroy");
+    TS_LOAD(pipewire_handle, p_pw_main_loop_get_loop, "pw_main_loop_get_loop");
+    TS_LOAD(pipewire_handle, p_pw_main_loop_run, "pw_main_loop_run");
+    TS_LOAD(pipewire_handle, p_pw_main_loop_quit, "pw_main_loop_quit");
+    TS_LOAD(pipewire_handle, p_pw_context_new, "pw_context_new");
+    TS_LOAD(pipewire_handle, p_pw_context_destroy, "pw_context_destroy");
+    TS_LOAD(pipewire_handle, p_pw_context_connect, "pw_context_connect");
+    TS_LOAD(pipewire_handle, p_pw_core_disconnect, "pw_core_disconnect");
+    TS_LOAD(pipewire_handle, p_pw_properties_new, "pw_properties_new");
+    TS_LOAD(pipewire_handle, p_pw_properties_set, "pw_properties_set");
+    TS_LOAD(pipewire_handle, p_pw_properties_free, "pw_properties_free");
+    TS_LOAD(pipewire_handle, p_pw_stream_new, "pw_stream_new");
+    TS_LOAD(pipewire_handle, p_pw_stream_destroy, "pw_stream_destroy");
+    TS_LOAD(pipewire_handle, p_pw_stream_add_listener, "pw_stream_add_listener");
+    TS_LOAD(pipewire_handle, p_pw_stream_connect, "pw_stream_connect");
+    TS_LOAD(pipewire_handle, p_pw_stream_dequeue_buffer, "pw_stream_dequeue_buffer");
+    TS_LOAD(pipewire_handle, p_pw_stream_queue_buffer, "pw_stream_queue_buffer");
+    if (missing) {
+        dlclose(pipewire_handle);
+        pipewire_handle = NULL;
+        snprintf(pipewire_error, sizeof(pipewire_error), "libpipewire-0.3 is missing required symbols");
+    }
+}
+
+static int ensure_pipewire(char *err, size_t errlen) {
+    pthread_once(&pipewire_once, load_pipewire_once);
+    if (!pipewire_handle) {
+        ts_set_error(err, errlen, "%s", pipewire_error[0] ? pipewire_error : "libpipewire-0.3 could not be loaded");
+        return -1;
+    }
+    return 0;
+}
 
 typedef struct {
     ts_audio *a;
@@ -57,7 +153,6 @@ static void process_cb(void *userdata) {
 
 static void state_changed_cb(void *userdata, enum pw_stream_state old,
                              enum pw_stream_state state, const char *error) {
-    (void)old;
     pipewire_state *st = userdata;
     switch (state) {
     case PW_STREAM_STATE_STREAMING:
@@ -88,11 +183,6 @@ static void *pipewire_thread(void *arg) {
     return NULL;
 }
 
-static pthread_once_t pipewire_once = PTHREAD_ONCE_INIT;
-static void pipewire_init_once(void) {
-    pw_init(NULL, NULL);
-}
-
 static void pipewire_cleanup(pipewire_state *st) {
     if (!st) {
         return;
@@ -119,7 +209,10 @@ static void pipewire_cleanup(pipewire_state *st) {
 }
 
 int ts_pipewire_open(ts_audio *a, char *err, size_t errlen) {
-    pthread_once(&pipewire_once, pipewire_init_once);
+    if (ensure_pipewire(err, errlen) != 0) {
+        return -1;
+    }
+    pw_init(NULL, NULL);
 
     pipewire_state *st = calloc(1, sizeof(*st));
     if (!st) {
@@ -253,3 +346,18 @@ void ts_pipewire_close(ts_audio *a) {
     pipewire_cleanup(st);
     a->backend_state = NULL;
 }
+
+#else /* !TS_HAVE_PIPEWIRE */
+
+int ts_pipewire_open(ts_audio *a, char *err, size_t errlen) {
+    (void)a;
+    ts_set_error(err, errlen,
+                 "PipeWire support was not compiled in (install the PipeWire development headers and rebuild)");
+    return -1;
+}
+
+void ts_pipewire_close(ts_audio *a) {
+    (void)a;
+}
+
+#endif

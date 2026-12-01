@@ -177,8 +177,6 @@ func cpuUsage() float64 {
 	return pct
 }
 
-
-
 func cores() int {
 	c := runtime.NumCPU()
 	if c < 1 {

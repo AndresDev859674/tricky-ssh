@@ -7,6 +7,12 @@
 #include <string.h>
 #include <unistd.h>
 
+int ts_audio_native_backends(void) {
+    return (TS_HAVE_PIPEWIRE ? TS_AUDIO_BACKEND_PIPEWIRE : 0) |
+           (TS_HAVE_PULSE ? TS_AUDIO_BACKEND_PULSE : 0) |
+           (TS_HAVE_ALSA ? TS_AUDIO_BACKEND_ALSA : 0);
+}
+
 static void *encoder_thread(void *arg) {
     ts_audio *a = arg;
 

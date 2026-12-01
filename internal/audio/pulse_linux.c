@@ -1,11 +1,122 @@
 #include "internal.h"
 
+#if TS_HAVE_PULSE
+
+#include <dlfcn.h>
 #include <errno.h>
 #include <pulse/pulseaudio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+static pthread_once_t pulse_once = PTHREAD_ONCE_INIT;
+static void *pulse_handle;
+static char pulse_error[TS_ERR_LEN];
+
+static __typeof__(&pa_mainloop_new) p_pa_mainloop_new;
+static __typeof__(&pa_mainloop_free) p_pa_mainloop_free;
+static __typeof__(&pa_mainloop_get_api) p_pa_mainloop_get_api;
+static __typeof__(&pa_mainloop_run) p_pa_mainloop_run;
+static __typeof__(&pa_mainloop_quit) p_pa_mainloop_quit;
+static __typeof__(&pa_context_new) p_pa_context_new;
+static __typeof__(&pa_context_unref) p_pa_context_unref;
+static __typeof__(&pa_context_set_state_callback) p_pa_context_set_state_callback;
+static __typeof__(&pa_context_connect) p_pa_context_connect;
+static __typeof__(&pa_context_disconnect) p_pa_context_disconnect;
+static __typeof__(&pa_context_get_state) p_pa_context_get_state;
+static __typeof__(&pa_context_errno) p_pa_context_errno;
+static __typeof__(&pa_context_get_server_info) p_pa_context_get_server_info;
+static __typeof__(&pa_strerror) p_pa_strerror;
+static __typeof__(&pa_stream_new) p_pa_stream_new;
+static __typeof__(&pa_stream_unref) p_pa_stream_unref;
+static __typeof__(&pa_stream_disconnect) p_pa_stream_disconnect;
+static __typeof__(&pa_stream_set_read_callback) p_pa_stream_set_read_callback;
+static __typeof__(&pa_stream_set_state_callback) p_pa_stream_set_state_callback;
+static __typeof__(&pa_stream_connect_record) p_pa_stream_connect_record;
+static __typeof__(&pa_stream_get_state) p_pa_stream_get_state;
+static __typeof__(&pa_stream_peek) p_pa_stream_peek;
+static __typeof__(&pa_stream_drop) p_pa_stream_drop;
+static __typeof__(&pa_stream_get_context) p_pa_stream_get_context;
+
+#define pa_mainloop_new p_pa_mainloop_new
+#define pa_mainloop_free p_pa_mainloop_free
+#define pa_mainloop_get_api p_pa_mainloop_get_api
+#define pa_mainloop_run p_pa_mainloop_run
+#define pa_mainloop_quit p_pa_mainloop_quit
+#define pa_context_new p_pa_context_new
+#define pa_context_unref p_pa_context_unref
+#define pa_context_set_state_callback p_pa_context_set_state_callback
+#define pa_context_connect p_pa_context_connect
+#define pa_context_disconnect p_pa_context_disconnect
+#define pa_context_get_state p_pa_context_get_state
+#define pa_context_errno p_pa_context_errno
+#define pa_context_get_server_info p_pa_context_get_server_info
+#define pa_strerror p_pa_strerror
+#define pa_stream_new p_pa_stream_new
+#define pa_stream_unref p_pa_stream_unref
+#define pa_stream_disconnect p_pa_stream_disconnect
+#define pa_stream_set_read_callback p_pa_stream_set_read_callback
+#define pa_stream_set_state_callback p_pa_stream_set_state_callback
+#define pa_stream_connect_record p_pa_stream_connect_record
+#define pa_stream_get_state p_pa_stream_get_state
+#define pa_stream_peek p_pa_stream_peek
+#define pa_stream_drop p_pa_stream_drop
+#define pa_stream_get_context p_pa_stream_get_context
+
+static void load_pulse_once(void) {
+    static const char *names[] = {
+        "libpulse.so.0",
+        "libpulse.so",
+        "libpulse.0.dylib",
+        "libpulse.dylib",
+        NULL,
+    };
+    pulse_handle = ts_dlopen_any(names);
+    if (!pulse_handle) {
+        snprintf(pulse_error, sizeof(pulse_error), "libpulse is not installed");
+        return;
+    }
+    int missing = 0;
+    TS_LOAD(pulse_handle, p_pa_mainloop_new, "pa_mainloop_new");
+    TS_LOAD(pulse_handle, p_pa_mainloop_free, "pa_mainloop_free");
+    TS_LOAD(pulse_handle, p_pa_mainloop_get_api, "pa_mainloop_get_api");
+    TS_LOAD(pulse_handle, p_pa_mainloop_run, "pa_mainloop_run");
+    TS_LOAD(pulse_handle, p_pa_mainloop_quit, "pa_mainloop_quit");
+    TS_LOAD(pulse_handle, p_pa_context_new, "pa_context_new");
+    TS_LOAD(pulse_handle, p_pa_context_unref, "pa_context_unref");
+    TS_LOAD(pulse_handle, p_pa_context_set_state_callback, "pa_context_set_state_callback");
+    TS_LOAD(pulse_handle, p_pa_context_connect, "pa_context_connect");
+    TS_LOAD(pulse_handle, p_pa_context_disconnect, "pa_context_disconnect");
+    TS_LOAD(pulse_handle, p_pa_context_get_state, "pa_context_get_state");
+    TS_LOAD(pulse_handle, p_pa_context_errno, "pa_context_errno");
+    TS_LOAD(pulse_handle, p_pa_context_get_server_info, "pa_context_get_server_info");
+    TS_LOAD(pulse_handle, p_pa_strerror, "pa_strerror");
+    TS_LOAD(pulse_handle, p_pa_stream_new, "pa_stream_new");
+    TS_LOAD(pulse_handle, p_pa_stream_unref, "pa_stream_unref");
+    TS_LOAD(pulse_handle, p_pa_stream_disconnect, "pa_stream_disconnect");
+    TS_LOAD(pulse_handle, p_pa_stream_set_read_callback, "pa_stream_set_read_callback");
+    TS_LOAD(pulse_handle, p_pa_stream_set_state_callback, "pa_stream_set_state_callback");
+    TS_LOAD(pulse_handle, p_pa_stream_connect_record, "pa_stream_connect_record");
+    TS_LOAD(pulse_handle, p_pa_stream_get_state, "pa_stream_get_state");
+    TS_LOAD(pulse_handle, p_pa_stream_peek, "pa_stream_peek");
+    TS_LOAD(pulse_handle, p_pa_stream_drop, "pa_stream_drop");
+    TS_LOAD(pulse_handle, p_pa_stream_get_context, "pa_stream_get_context");
+    if (missing) {
+        dlclose(pulse_handle);
+        pulse_handle = NULL;
+        snprintf(pulse_error, sizeof(pulse_error), "libpulse is missing required symbols");
+    }
+}
+
+static int ensure_pulse(char *err, size_t errlen) {
+    pthread_once(&pulse_once, load_pulse_once);
+    if (!pulse_handle) {
+        ts_set_error(err, errlen, "%s", pulse_error[0] ? pulse_error : "libpulse could not be loaded");
+        return -1;
+    }
+    return 0;
+}
 
 typedef struct {
     ts_audio *a;
@@ -156,6 +267,9 @@ static void pulse_cleanup(pulse_state *st) {
 }
 
 int ts_pulse_open(ts_audio *a, char *err, size_t errlen) {
+    if (ensure_pulse(err, errlen) != 0) {
+        return -1;
+    }
     pulse_state *st = calloc(1, sizeof(*st));
     if (!st) {
         ts_set_error(err, errlen, "out of memory opening PulseAudio");
@@ -212,6 +326,7 @@ int ts_pulse_open(ts_audio *a, char *err, size_t errlen) {
         }
         pa_mainloop_quit(st->ml, 0);
         pthread_join(st->thread, NULL);
+        st->thread_started = 0;
         pulse_cleanup(st);
         return -1;
     }
@@ -237,3 +352,18 @@ void ts_pulse_close(ts_audio *a) {
     pulse_cleanup(st);
     a->backend_state = NULL;
 }
+
+#else /* !TS_HAVE_PULSE */
+
+int ts_pulse_open(ts_audio *a, char *err, size_t errlen) {
+    (void)a;
+    ts_set_error(err, errlen,
+                 "PulseAudio support was not compiled in (install the PulseAudio development headers and rebuild)");
+    return -1;
+}
+
+void ts_pulse_close(ts_audio *a) {
+    (void)a;
+}
+
+#endif

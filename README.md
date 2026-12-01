@@ -98,13 +98,15 @@ end
 
 ## Live system audio
 
-The `[Audio: ON]` button opens `/api/audio`, an endless MP3 stream of the audio the SSH target is currently playing (not the microphone). Capture and encoding are native C (`internal/audio/*.c`) built with cgo: the package talks to PipeWire, PulseAudio, and ALSA directly and encodes with LAME. It does not spawn `pw-record`, `pactl`, or `ffmpeg`.
+The `[Audio: ON]` button opens `/api/audio`, an endless MP3 stream of the audio the SSH target is currently playing (not the microphone). Capture and encoding are native C (`internal/audio/*_linux.c`) built with cgo: the package talks to PipeWire, PulseAudio, and ALSA directly and encodes with LAME. It does not spawn `pw-record`, `pactl`, or `ffmpeg`.
+
+Native audio is Linux-only and optional at build time. Each backend is compiled only when its development headers are available, and the shared libraries plus LAME are opened with `dlopen` at runtime. A Debian host with `build-essential` but no `pipewire-dev`, `libpulse-dev`, or `libasound2-dev` still builds; a build with none of them reports audio as disabled instead of failing. Non-cgo and Windows builds compile the endpoint as disabled. To use audio, install the matching runtime packages (`libpipewire-0.3-0`, `libpulse0`, or `libasound2`, plus `libmp3lame0`) on the machine running the server.
 
 The stream is shared and on demand:
 
 - Capture starts when the first browser connects and stops when the last one disconnects; nothing polls the audio API while nobody is listening.
 - One capture pipeline and one MP3 encoder feed all listeners, so many browser tabs cost the same as one.
-- A failed driver is retried with backoff, and the next available driver can be forced with an environment variable.
+- A failed driver is retried with backoff, and the next available driver can be forced with an environment variable. `/api/audio` waits briefly for the first frame and returns `503` with the error if no backend can start, so a missing daemon never leaves the browser on a silent stream.
 
 **Audio only follows the SSH target.** If `--ssh-server` points at a different machine, capture is refused and `/api/audio` returns `503`. The web server never streams its own machine's playback for a remote SSH session, because that would expose whatever the host happens to be playing. The default Docker setup connects to `localhost:22` inside the container, so audio works there and captures the container's virtual sink.
 

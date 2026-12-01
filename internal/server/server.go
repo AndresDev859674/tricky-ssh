@@ -481,18 +481,50 @@ func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, reason, http.StatusServiceUnavailable)
 		return
 	}
-	w.Header().Set("Content-Type", "audio/mpeg")
-	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	w.Header().Set("Pragma", "no-cache")
-	w.Header().Set("Expires", "0")
-	w.Header().Set("Connection", "keep-alive")
-	w.WriteHeader(http.StatusOK)
 
 	flusher, _ := w.(http.Flusher)
 	id, chunks := s.sound.Subscribe()
 	defer s.sound.Unsubscribe(id)
 	logf("/api/audio SUBSCRIBE id=%d clients=%d", id, s.sound.Status().Clients)
 	defer logf("/api/audio DISCONNECT id=%d", id)
+
+	// Wait for the first frame (or a failed start) before committing to a
+	// 200 response. A backend that is installed but cannot run (missing
+	// daemon, device, or runtime library) would otherwise leave the browser
+	// waiting forever on an empty stream.
+	var first []byte
+	select {
+	case <-r.Context().Done():
+		return
+	case chunk, ok := <-chunks:
+		if !ok {
+			http.Error(w, "audio capture stopped", http.StatusServiceUnavailable)
+			return
+		}
+		first = chunk
+	case <-time.After(10 * time.Second):
+		// Auto mode may spend a few seconds probing each backend before it
+		// reports a failure, so allow a generous window before giving up.
+		if status := s.sound.Status(); status.Error != "" && !status.Running {
+			http.Error(w, status.Error, http.StatusServiceUnavailable)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
+	w.Header().Set("Pragma", "no-cache")
+	w.Header().Set("Expires", "0")
+	w.Header().Set("Connection", "keep-alive")
+	w.WriteHeader(http.StatusOK)
+	if len(first) > 0 {
+		if _, err := w.Write(first); err != nil {
+			return
+		}
+		if flusher != nil {
+			flusher.Flush()
+		}
+	}
 
 	for {
 		select {

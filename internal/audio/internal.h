@@ -6,6 +6,7 @@
 #endif
 
 #include "audio.h"
+#include "backend_features.h"
 
 #include <pthread.h>
 #include <stdatomic.h>
@@ -46,7 +47,7 @@ struct ts_audio {
     void (*backend_close)(struct ts_audio *a);
 };
 
-/* ring.c */
+/* ring_linux.c */
 int ts_ring_init(ts_ring *r, size_t capacity);
 void ts_ring_destroy(ts_ring *r);
 int ts_ring_push(ts_ring *r, const int16_t *samples, size_t count);
@@ -54,31 +55,43 @@ size_t ts_ring_push_nb(ts_ring *r, const int16_t *samples, size_t count);
 size_t ts_ring_pop(ts_ring *r, int16_t *out, size_t max);
 void ts_ring_stop(ts_ring *r);
 
-/* encoder.c */
+/* encoder_linux.c */
 ts_encoder *ts_encoder_new(int rate, int channels, int bitrate_kbps, double volume,
                            char *err, size_t errlen);
 void ts_encoder_free(ts_encoder *e);
 int ts_encoder_write(ts_encoder *e, const int16_t *samples, size_t count, int fd);
 int ts_encoder_flush(ts_encoder *e, int fd);
 
-/* backend.c */
+/* backend_linux.c */
 int ts_backend_open(ts_audio *a, const char *name, char *err, size_t errlen);
 void ts_backend_close(ts_audio *a);
 
-/* pipewire.c */
+/* pipewire_linux.c */
 int ts_pipewire_open(ts_audio *a, char *err, size_t errlen);
 void ts_pipewire_close(ts_audio *a);
 
-/* pulse.c */
+/* pulse_linux.c */
 int ts_pulse_open(ts_audio *a, char *err, size_t errlen);
 void ts_pulse_close(ts_audio *a);
 
-/* alsa.c */
+/* alsa_linux.c */
 int ts_alsa_open(ts_audio *a, char *err, size_t errlen);
 void ts_alsa_close(ts_audio *a);
 
-/* log.c */
+/* log_linux.c */
 void ts_set_error(char *err, size_t errlen, const char *fmt, ...);
 void ts_log(const char *fmt, ...);
+
+/* loader_linux.c */
+void *ts_dlopen_any(const char *const *names);
+void *ts_dlsym_symbol(void *handle, const char *name);
+
+#define TS_LOAD(handle, ptr, name)                \
+    do {                                          \
+        (ptr) = (__typeof__(ptr))ts_dlsym_symbol((handle), (name)); \
+        if (!(ptr)) {                             \
+            missing = 1;                          \
+        }                                         \
+    } while (0)
 
 #endif

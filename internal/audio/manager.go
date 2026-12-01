@@ -46,7 +46,7 @@ func (m *Manager) startupReason() string {
 		}
 		return "audio capture is limited to the local SSH target; refusing to stream this machine's audio for " + host
 	}
-	return ""
+	return backendUnavailableReason(m.cfg.Backend)
 }
 
 // Start launches the supervisor. Capture remains idle until a client joins.

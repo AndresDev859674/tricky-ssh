@@ -1,11 +1,77 @@
 #include "internal.h"
 
+#include <dlfcn.h>
 #include <errno.h>
-#include <lame/lame.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+/*
+ * LAME is loaded with dlopen as well. This keeps libmp3lame-dev out of the
+ * build requirements; only the runtime library is needed for audio.
+ */
+typedef struct lame_global_struct lame_global_flags;
+
+static pthread_once_t lame_once = PTHREAD_ONCE_INIT;
+static void *lame_handle;
+static char lame_error[TS_ERR_LEN];
+
+static lame_global_flags *(*p_lame_init)(void);
+static int (*p_lame_close)(lame_global_flags *);
+static int (*p_lame_set_in_samplerate)(lame_global_flags *, int);
+static int (*p_lame_set_num_channels)(lame_global_flags *, int);
+static int (*p_lame_set_brate)(lame_global_flags *, int);
+static int (*p_lame_set_quality)(lame_global_flags *, int);
+static int (*p_lame_set_mode)(lame_global_flags *, int);
+static int (*p_lame_init_params)(lame_global_flags *);
+static int (*p_lame_encode_buffer)(lame_global_flags *, const short int[], const short int[],
+                                   int, unsigned char *, int);
+static int (*p_lame_encode_buffer_interleaved)(lame_global_flags *, short int[], int,
+                                               unsigned char *, int);
+static int (*p_lame_encode_flush)(lame_global_flags *, unsigned char *, int);
+
+static void load_lame_once(void) {
+    static const char *names[] = {
+        "libmp3lame.so.0",
+        "libmp3lame.so",
+        "libmp3lame.0.dylib",
+        "libmp3lame.dylib",
+        NULL,
+    };
+    lame_handle = ts_dlopen_any(names);
+    if (!lame_handle) {
+        snprintf(lame_error, sizeof(lame_error), "libmp3lame is not installed");
+        return;
+    }
+    int missing = 0;
+    TS_LOAD(lame_handle, p_lame_init, "lame_init");
+    TS_LOAD(lame_handle, p_lame_close, "lame_close");
+    TS_LOAD(lame_handle, p_lame_set_in_samplerate, "lame_set_in_samplerate");
+    TS_LOAD(lame_handle, p_lame_set_num_channels, "lame_set_num_channels");
+    TS_LOAD(lame_handle, p_lame_set_brate, "lame_set_brate");
+    TS_LOAD(lame_handle, p_lame_set_quality, "lame_set_quality");
+    TS_LOAD(lame_handle, p_lame_set_mode, "lame_set_mode");
+    TS_LOAD(lame_handle, p_lame_init_params, "lame_init_params");
+    TS_LOAD(lame_handle, p_lame_encode_buffer, "lame_encode_buffer");
+    TS_LOAD(lame_handle, p_lame_encode_buffer_interleaved, "lame_encode_buffer_interleaved");
+    TS_LOAD(lame_handle, p_lame_encode_flush, "lame_encode_flush");
+    if (missing) {
+        dlclose(lame_handle);
+        lame_handle = NULL;
+        snprintf(lame_error, sizeof(lame_error), "libmp3lame is missing required symbols");
+    }
+}
+
+static int ensure_lame(char *err, size_t errlen) {
+    pthread_once(&lame_once, load_lame_once);
+    if (!lame_handle) {
+        ts_set_error(err, errlen, "%s", lame_error[0] ? lame_error : "libmp3lame could not be loaded");
+        return -1;
+    }
+    return 0;
+}
 
 struct ts_encoder {
     lame_global_flags *gfp;
@@ -45,6 +111,9 @@ ts_encoder *ts_encoder_new(int rate, int channels, int bitrate_kbps, double volu
         ts_set_error(err, errlen, "invalid encoder format (%d Hz, %d channels)", rate, channels);
         return NULL;
     }
+    if (ensure_lame(err, errlen) != 0) {
+        return NULL;
+    }
     ts_encoder *e = calloc(1, sizeof(*e));
     if (!e) {
         ts_set_error(err, errlen, "out of memory creating the MP3 encoder");
@@ -54,20 +123,20 @@ ts_encoder *ts_encoder_new(int rate, int channels, int bitrate_kbps, double volu
     e->volume = volume > 0 ? volume : 1.0;
     e->envelope = 1.0;
 
-    e->gfp = lame_init();
+    e->gfp = p_lame_init();
     if (!e->gfp) {
         ts_set_error(err, errlen, "lame_init failed");
         free(e);
         return NULL;
     }
-    lame_set_in_samplerate(e->gfp, rate);
-    lame_set_num_channels(e->gfp, channels);
-    lame_set_brate(e->gfp, bitrate_kbps < 32 ? 128 : bitrate_kbps);
-    lame_set_quality(e->gfp, 2);
-    lame_set_mode(e->gfp, channels == 1 ? MONO : JOINT_STEREO);
-    if (lame_init_params(e->gfp) < 0) {
+    p_lame_set_in_samplerate(e->gfp, rate);
+    p_lame_set_num_channels(e->gfp, channels);
+    p_lame_set_brate(e->gfp, bitrate_kbps < 32 ? 128 : bitrate_kbps);
+    p_lame_set_quality(e->gfp, 2);
+    p_lame_set_mode(e->gfp, channels == 1 ? 3 /* MONO */ : 1 /* JOINT_STEREO */);
+    if (p_lame_init_params(e->gfp) < 0) {
         ts_set_error(err, errlen, "lame_init_params failed");
-        lame_close(e->gfp);
+        p_lame_close(e->gfp);
         free(e);
         return NULL;
     }
@@ -89,7 +158,7 @@ void ts_encoder_free(ts_encoder *e) {
         return;
     }
     if (e->gfp) {
-        lame_close(e->gfp);
+        p_lame_close(e->gfp);
     }
     free(e->pcm);
     free(e->mp3);
@@ -162,9 +231,12 @@ int ts_encoder_write(ts_encoder *e, const int16_t *samples, size_t count, int fd
     }
     int encoded;
     if (e->channels == 1) {
-        encoded = lame_encode_buffer(e->gfp, e->pcm, e->pcm, frames, e->mp3, (int)e->mp3_cap);
+        encoded = p_lame_encode_buffer(e->gfp, (const short int *)e->pcm,
+                                       (const short int *)e->pcm, frames,
+                                       e->mp3, (int)e->mp3_cap);
     } else {
-        encoded = lame_encode_buffer_interleaved(e->gfp, e->pcm, frames, e->mp3, (int)e->mp3_cap);
+        encoded = p_lame_encode_buffer_interleaved(e->gfp, (short int *)e->pcm, frames,
+                                                   e->mp3, (int)e->mp3_cap);
     }
     if (encoded < 0) {
         return -1;
@@ -179,7 +251,7 @@ int ts_encoder_flush(ts_encoder *e, int fd) {
     if (!e || fd < 0) {
         return 0;
     }
-    int encoded = lame_encode_flush(e->gfp, e->mp3, (int)e->mp3_cap);
+    int encoded = p_lame_encode_flush(e->gfp, e->mp3, (int)e->mp3_cap);
     if (encoded <= 0) {
         return 0;
     }
