@@ -867,18 +867,34 @@ function initAudio() {
         audioEl = null;
     }
 
-    if (activeTabIndex >= 0) {
-        audioEl = new Audio('/api/audio?sid=' + tabs[activeTabIndex].sid + '&t=' + Date.now());
+    // The server refuses capture when the SSH target is a different machine.
+    // Reflect that instead of retrying a stream that can never produce audio.
+    fetch('/api/audio/status', { cache: 'no-store' }).then(async (res) => {
+        if (res.ok) {
+            const status = await res.json();
+            if (status && status.disabled) {
+                audioEnabled = false;
+                const btn = document.getElementById('audio-btn');
+                if (btn) btn.innerText = '[Audio: OFF]';
+                return;
+            }
+        }
+        startAudioStream();
+    }).catch(() => startAudioStream());
+}
 
-        audioEl.onerror = handleAudioDrop;
-        audioEl.onended = handleAudioDrop;
-        audioEl.onstalled = handleAudioDrop;
+function startAudioStream() {
+    if (!audioEnabled || activeTabIndex < 0) return;
+    audioEl = new Audio('/api/audio?sid=' + tabs[activeTabIndex].sid + '&t=' + Date.now());
 
-        audioEl.play().then(() => {
-            const btn = document.getElementById('audio-btn');
-            if (btn) btn.innerText = '[Audio: ON]';
-        }).catch(() => {});
-    }
+    audioEl.onerror = handleAudioDrop;
+    audioEl.onended = handleAudioDrop;
+    audioEl.onstalled = handleAudioDrop;
+
+    audioEl.play().then(() => {
+        const btn = document.getElementById('audio-btn');
+        if (btn) btn.innerText = '[Audio: ON]';
+    }).catch(() => {});
 }
 
 let reconnectTimer = null;

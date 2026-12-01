@@ -416,6 +416,55 @@ func parseSSHServer(value string) (host string, port int, user string, err error
 	return raw, 0, user, nil
 }
 
+// isLocalSSHHost reports whether host refers to this machine. Audio capture is
+// only safe when the terminal's SSH target is the same machine as the web
+// server; otherwise the stream would expose the server's own audio for a
+// session that is actually running somewhere else.
+func isLocalSSHHost(host string) bool {
+	host = strings.TrimSpace(strings.ToLower(strings.Trim(host, "[]")))
+	if host == "" || host == "localhost" || host == "localhost.localdomain" || host == "ip6-localhost" {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsUnspecified() {
+			return true
+		}
+		return localIPsContain(ip)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	addrs, err := net.DefaultResolver.LookupIPAddr(ctx, host)
+	if err != nil {
+		return false
+	}
+	for _, addr := range addrs {
+		if addr.IP.IsLoopback() || localIPsContain(addr.IP) {
+			return true
+		}
+	}
+	return false
+}
+
+func localIPsContain(ip net.IP) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, addr := range addrs {
+		var candidate net.IP
+		switch value := addr.(type) {
+		case *net.IPNet:
+			candidate = value.IP
+		case *net.IPAddr:
+			candidate = value.IP
+		}
+		if candidate != nil && candidate.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func getLocalIP() string {
 	candidates := make([]string, 0, 2)
 	if conn, err := net.DialUDP("udp4", nil, &net.UDPAddr{IP: net.IPv4(192, 0, 2, 1), Port: 80}); err == nil {
@@ -616,7 +665,13 @@ func Main(args []string) int {
 		fmt.Fprintln(os.Stderr, "warning: password authentication is disabled and no --ssh-key was supplied; use an SSH agent or provide a key")
 	}
 
-	sound := audio.New(audio.ConfigFromEnv())
+	soundConfig := audio.ConfigFromEnv()
+	soundConfig.SSHHost = sshHost
+	soundConfig.Remote = !isLocalSSHHost(sshHost)
+	if soundConfig.Remote {
+		fmt.Fprintf(os.Stderr, "audio: disabled for remote SSH target %s; refusing to stream this machine's audio\n", sshHost)
+	}
+	sound := audio.New(soundConfig)
 	sound.Start(ctx)
 
 	destination := sshHost

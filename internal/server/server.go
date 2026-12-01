@@ -477,6 +477,10 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, sid string) {
 }
 
 func (s *Server) audio(w http.ResponseWriter, r *http.Request) {
+	if reason := s.sound.DisabledReason(); reason != "" {
+		http.Error(w, reason, http.StatusServiceUnavailable)
+		return
+	}
 	w.Header().Set("Content-Type", "audio/mpeg")
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
 	w.Header().Set("Pragma", "no-cache")

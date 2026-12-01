@@ -17,7 +17,7 @@ tricky-ssh can also serve as a frontend and backend for the OpenSSH infrastructu
 
 - Go 1.27+ to build from source (or use the Docker image, which ships prebuilt binaries)
 - An OpenSSH client (`ssh`) and a reachable SSH server, or the Docker image below, which runs its own server
-- Optional tools: `tar` for folder downloads, `ps` for the process list, `ffmpeg` plus PipeWire (`pw-record`/`wpctl`), PulseAudio (`pactl`), or ALSA for live audio, `fail2ban` for the local jail, and `tor` for `--proxy onion`
+- Optional tools: `tar` for folder downloads, `ps` for the process list, and the PipeWire, PulseAudio, or ALSA runtime libraries for live audio, `fail2ban` for the local jail, and `tor` for `--proxy onion`
 
 ## Build
 
@@ -98,22 +98,26 @@ end
 
 ## Live system audio
 
-The `[Audio: ON]` button opens `/api/audio`, an endless MP3 stream of the audio the machine is currently playing (not the microphone). The audio layer is a shared, on-demand driver:
+The `[Audio: ON]` button opens `/api/audio`, an endless MP3 stream of the audio the SSH target is currently playing (not the microphone). Capture and encoding are native C (`internal/audio/*.c`) built with cgo: the package talks to PipeWire, PulseAudio, and ALSA directly and encodes with LAME. It does not spawn `pw-record`, `pactl`, or `ffmpeg`.
+
+The stream is shared and on demand:
 
 - Capture starts when the first browser connects and stops when the last one disconnects; nothing polls the audio API while nobody is listening.
-- One capture process and one encoder feed all listeners, so many browser tabs cost the same as one.
+- One capture pipeline and one MP3 encoder feed all listeners, so many browser tabs cost the same as one.
 - A failed driver is retried with backoff, and the next available driver can be forced with an environment variable.
+
+**Audio only follows the SSH target.** If `--ssh-server` points at a different machine, capture is refused and `/api/audio` returns `503`. The web server never streams its own machine's playback for a remote SSH session, because that would expose whatever the host happens to be playing. The default Docker setup connects to `localhost:22` inside the container, so audio works there and captures the container's virtual sink.
 
 Drivers are auto-detected in this order:
 
-1. **PipeWire** — `wpctl status` finds the default sink and `pw-record` captures it. This is the path that works with mpv and other native PipeWire players.
-2. **PulseAudio** — `pactl` finds the default sink's `.monitor` source and `ffmpeg` captures it.
-3. **ALSA** — direct ALSA capture when neither PipeWire nor PulseAudio tools are present.
+1. **PipeWire** — a capture stream is connected with `stream.capture.sink=true`, so it follows the default sink's monitor. This is the path that works with mpv and other native PipeWire players.
+2. **PulseAudio** — the default sink is read from the server and its `.monitor` source is captured.
+3. **ALSA** — direct ALSA capture. ALSA requires an explicit `TRICKY_AUDIO_DEVICE`; the layer refuses to guess `default` because that is usually the microphone.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `TRICKY_AUDIO_BACKEND` | `auto` | `auto`, `pipewire`, `pulse`, `alsa`, or `off`. |
-| `TRICKY_AUDIO_DEVICE` | default sink | PipeWire object serial or node name (a numeric `wpctl status` id is resolved to the right target automatically), PulseAudio source, or ALSA device. |
+| `TRICKY_AUDIO_DEVICE` | default sink | PipeWire target object (serial or node name), PulseAudio source, or ALSA device. Required for ALSA. |
 | `TRICKY_AUDIO_RATE` | `44100` | Capture sample rate in Hz. |
 | `TRICKY_AUDIO_CHANNELS` | `2` | Capture channel count. |
 | `TRICKY_AUDIO_BITRATE` | `128k` | MP3 encoder bitrate. |
@@ -122,10 +126,10 @@ Drivers are auto-detected in this order:
 `GET /api/audio/status` reports the active backend, whether capture is running, the connected listener count, and any error:
 
 ```json
-{"backend":"pipewire:35","running":true,"clients":1}
+{"backend":"pipewire:default","running":true,"clients":1}
 ```
 
-Set `TRICKY_AUDIO_BACKEND=off` to disable the audio layer entirely.
+When the SSH target is remote the response includes `"disabled":true` and a reason, and the web UI switches the button to `[Audio: OFF]` instead of retrying a stream that can never produce audio. Set `TRICKY_AUDIO_BACKEND=off` to disable the audio layer entirely.
 
 ## Docker
 

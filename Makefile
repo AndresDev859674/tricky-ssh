@@ -1,4 +1,5 @@
 BIN_DIR := bin
+CGO_ENABLED ?= 1
 
 .PHONY: all build test run-private clean
 
@@ -6,8 +7,8 @@ all: build
 
 build:
 	mkdir -p $(BIN_DIR)
-	go build -trimpath -o $(BIN_DIR)/tricky-ssh-server ./cmd/tricky-ssh-server
-	go build -trimpath -o $(BIN_DIR)/tricky-ssh ./cmd/tricky-ssh
+	CGO_ENABLED=$(CGO_ENABLED) go build -trimpath -o $(BIN_DIR)/tricky-ssh-server ./cmd/tricky-ssh-server
+	CGO_ENABLED=$(CGO_ENABLED) go build -trimpath -o $(BIN_DIR)/tricky-ssh ./cmd/tricky-ssh
 
 test:
 	go test ./...

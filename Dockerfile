@@ -1,5 +1,15 @@
 FROM golang:1.27-alpine AS builder
 
+# The audio layer is native C, so the builder needs a toolchain and the
+# development headers for PipeWire, PulseAudio, ALSA, and LAME.
+RUN apk add --no-cache \
+      build-base \
+      pkgconf \
+      alsa-lib-dev \
+      lame-dev \
+      pulseaudio-dev \
+      pipewire-dev
+
 WORKDIR /src
 
 COPY go.mod go.sum ./
@@ -9,8 +19,8 @@ COPY cmd ./cmd
 COPY internal ./internal
 COPY web ./web
 
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh-server ./cmd/tricky-ssh-server \
- && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh ./cmd/tricky-ssh
+RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh-server ./cmd/tricky-ssh-server \
+ && CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/tricky-ssh ./cmd/tricky-ssh
 
 FROM alpine:latest
 
@@ -33,8 +43,9 @@ ENV TRICKY_MODE=public \
 WORKDIR /app
 
 # Runtime and practical development tools. The web server and companion CLI
-# are static Go binaries, so Python and a C compiler toolchain are not needed
-# to run tricky-ssh (build-base is kept for in-container development).
+# are built with cgo for the native audio layer, so the final image needs the
+# PipeWire, PulseAudio, ALSA, and LAME runtime libraries (build-base is kept
+# for in-container development).
 RUN apk add --no-cache \
       ca-certificates \
       bash \
@@ -71,6 +82,9 @@ RUN apk add --no-cache \
       pulseaudio \
       pulseaudio-utils \
       alsa-utils \
+      alsa-lib \
+      lame-libs \
+      libgcc \
       fail2ban \
       tor \
       iptables \

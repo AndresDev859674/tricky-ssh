@@ -48,6 +48,11 @@ jobs:
             pulseaudio \
             alsa-utils \
             libasound2-plugins \
+            libasound2-dev \
+            libpulse-dev \
+            libpipewire-0.3-dev \
+            libmp3lame-dev \
+            pkg-config \
             mpv \
             ffmpeg \
             sox \
