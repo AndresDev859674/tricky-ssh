@@ -39,13 +39,14 @@ type Server struct {
 	sound       *audio.Manager
 	html        []byte
 	appJS       []byte
+	styleCSS    []byte
 	welcomeHTML []byte
 	welcome     bool
 	workspace   string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, appJS []byte, welcomeHTML []byte, welcome bool, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, welcome bool, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
 	}
@@ -54,6 +55,7 @@ func New(manager *pty.Manager, html []byte, appJS []byte, welcomeHTML []byte, we
 		sound:       sound,
 		html:        html,
 		appJS:       appJS,
+		styleCSS:    styleCSS,
 		welcomeHTML: welcomeHTML,
 		welcome:     welcome,
 		workspace:   pty.WorkspaceDir(),
@@ -152,6 +154,11 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(s.appJS)))
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(s.appJS)
+	case uri == "/style.css":
+		w.Header().Set("Content-Type", "text/css; charset=utf-8")
+		w.Header().Set("Content-Length", strconv.Itoa(len(s.styleCSS)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(s.styleCSS)
 	case path == "/api/welcome":
 		writeJSON(w, struct {
 			Enabled bool   `json:"enabled"`

@@ -31,6 +31,19 @@ function fromB64(str) { return decodeURIComponent(escape(atob(str))); }
 
 function closeModal(id) { document.getElementById(id).style.display = 'none'; }
 
+function cssVar(name, fallback) {
+    const value = getComputedStyle(document.body).getPropertyValue(name).trim();
+    return value || fallback;
+}
+
+function hexToRgba(hex, alpha) {
+    const raw = String(hex || '').replace('#', '');
+    const full = raw.length === 3 ? raw.split('').map(c => c + c).join('') : raw;
+    const num = parseInt(full, 16);
+    if (full.length !== 6 || Number.isNaN(num)) return `rgba(255, 255, 255, ${alpha})`;
+    return `rgba(${(num >> 16) & 255}, ${(num >> 8) & 255}, ${num & 255}, ${alpha})`;
+}
+
 function drawSparkline(canvasId, dataArray, maxVal, color) {
     const cvs = document.getElementById(canvasId);
     if (!cvs) return;
@@ -40,7 +53,7 @@ function drawSparkline(canvasId, dataArray, maxVal, color) {
 
     ctx.clearRect(0, 0, w, h);
 
-    ctx.strokeStyle = '#1a1a1a';
+    ctx.strokeStyle = cssVar('--panel-border', '#1a1a1a');
     ctx.lineWidth = 1;
     for (let y = 0; y < h; y += 25) {
         ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
@@ -61,8 +74,8 @@ function drawSparkline(canvasId, dataArray, maxVal, color) {
     ctx.closePath();
 
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, 'rgba(255, 255, 255, 0.25)');
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0.0)');
+    grad.addColorStop(0, hexToRgba(color, 0.25));
+    grad.addColorStop(1, hexToRgba(color, 0.0));
     ctx.fillStyle = grad;
     ctx.fill();
 
@@ -83,7 +96,7 @@ function openCpuModal() {
 
 function updateCpuModalUI() {
     if (!lastStatsData) return;
-    drawSparkline('cpu-graph', cpuHistory, 100, '#ffffff');
+    drawSparkline('cpu-graph', cpuHistory, 100, cssVar('--accent', '#ffffff'));
     document.getElementById('cpu-m-usage').innerText = lastStatsData.cpu + '%';
     document.getElementById('cpu-m-peak').innerText = cpuPeakVal + '%';
     document.getElementById('cpu-m-sockets').innerText = lastStatsData.cpu_sockets || 1;
@@ -98,7 +111,7 @@ function openRamModal() {
 
 function updateRamModalUI() {
     if (!lastStatsData) return;
-    drawSparkline('ram-graph', ramHistory, lastStatsData.mem_total, '#ffffff');
+    drawSparkline('ram-graph', ramHistory, lastStatsData.mem_total, cssVar('--accent', '#ffffff'));
     document.getElementById('ram-m-used').innerText = lastStatsData.mem_used + ' / ' + lastStatsData.mem_total + ' MB';
     document.getElementById('ram-m-peak').innerText = ramPeakVal + ' MB';
     document.getElementById('ram-m-avail').innerText = lastStatsData.mem_avail + ' MB';
@@ -258,7 +271,8 @@ function renderTabs() {
     tabs.forEach((tab, index) => {
         const tabEl = document.createElement('div');
         tabEl.className = 'tab-item' + (index === activeTabIndex ? ' active' : '');
-        tabEl.innerHTML = `<span>Terminal ${index + 1}</span>` + 
+        const icon = '<i class="fa-solid fa-terminal" aria-hidden="true" style="margin-right:6px;"></i>';
+        tabEl.innerHTML = `<span>${icon}Terminal ${index + 1}</span>` +
             (tabs.length > 1 ? `<span class="close-btn" onclick="event.stopPropagation(); closeTab(${index})">&times;</span>` : '');
         tabEl.onclick = () => switchTab(index);
         tabsList.appendChild(tabEl);
@@ -316,6 +330,16 @@ function sendResize() {
     } catch (err) {}
 }
 
+let resizeScheduled = false;
+function scheduleResize() {
+    if (resizeScheduled) return;
+    resizeScheduled = true;
+    requestAnimationFrame(() => {
+        resizeScheduled = false;
+        sendResize();
+    });
+}
+
 function changeFontSize(delta) {
     if (activeTabIndex >= 0 && tabs[activeTabIndex]) {
         const term = tabs[activeTabIndex].term;
@@ -331,8 +355,11 @@ function changeFontSize(delta) {
 if (document.fonts && document.fonts.load) {
     document.fonts.load('15px "Tricky Nerd Mono"', '\ue0b0').catch(() => {});
 }
-document.fonts.ready.then(() => sendResize());
-window.addEventListener('resize', () => setTimeout(sendResize, 50));
+document.fonts.ready.then(() => scheduleResize());
+window.addEventListener('resize', scheduleResize);
+if ('ResizeObserver' in window) {
+    new ResizeObserver(scheduleResize).observe(terminalContainer);
+}
 
 createNewTab();
 
@@ -341,38 +368,47 @@ let tabBarOpen = false;
 
 function toggleTabBar() {
     tabBarOpen = !tabBarOpen;
-    if (tabBarOpen) {
-        tabBar.style.display = 'flex';
-        terminalContainer.classList.add('with-tabs');
-    } else {
-        tabBar.style.display = 'none';
-        terminalContainer.classList.remove('with-tabs');
-    }
-    setTimeout(sendResize, 50);
+    tabBar.style.display = tabBarOpen ? 'flex' : 'none';
+    scheduleResize();
 }
 
 const bottomBar = document.getElementById('bottom-bar');
+const morePanel = document.getElementById('more-panel');
+const moreBtn = document.getElementById('more-btn');
 let menuOpen = false;
 
 function toggleMenu() {
     menuOpen = !menuOpen;
     if (menuOpen) {
         bottomBar.style.display = 'flex';
-        terminalContainer.classList.add('with-bar');
         updateStats();
     } else {
         bottomBar.style.display = 'none';
-        terminalContainer.classList.remove('with-bar');
-        document.getElementById('more-panel').style.display = 'none';
+        closeMoreMenu();
     }
     if (tabs[activeTabIndex]) tabs[activeTabIndex].term.focus();
-    setTimeout(sendResize, 50);
+    scheduleResize();
+}
+
+function closeMoreMenu() {
+    if (!morePanel) return;
+    morePanel.classList.remove('open');
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', 'false');
 }
 
 function toggleMoreMenu() {
-    const panel = document.getElementById('more-panel');
-    panel.style.display = panel.style.display === 'flex' ? 'none' : 'flex';
+    if (!morePanel) return;
+    const open = morePanel.classList.toggle('open');
+    if (moreBtn) moreBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
 }
+
+document.addEventListener('click', (e) => {
+    if (!e.target.closest('#more-menu')) closeMoreMenu();
+});
+
+document.querySelectorAll('#more-panel button').forEach(btn => {
+    btn.addEventListener('click', closeMoreMenu);
+});
 
 window.addEventListener('keydown', (e) => {
     if (e.key === 'F1' && !e.shiftKey) {
@@ -485,20 +521,31 @@ function closeFilesModal() {
 }
 
 const THEME_KEY = 'tricky-ssh-theme';
+const THEMES = ['dark', 'gruvbox', 'rose-pine', 'tokyo-night', 'catppuccin-mocha'];
+
+function normalizeTheme(theme) {
+    if (THEMES.includes(theme)) return theme;
+    return 'dark';
+}
 
 function applyTheme(theme) {
-    const t = theme === 'grey' ? 'grey' : 'default';
-    document.body.classList.toggle('theme-grey', t === 'grey');
+    const t = normalizeTheme(theme);
+    THEMES.forEach(name => document.body.classList.toggle('theme-' + name, name === t));
     try { localStorage.setItem(THEME_KEY, t); } catch (e) {}
     document.querySelectorAll('input[name="theme"]').forEach(input => {
         input.checked = input.value === t;
     });
+    renderTabs();
 }
 
+let themeListenersBound = false;
+
 function initTheme() {
-    let theme = 'default';
-    try { theme = localStorage.getItem(THEME_KEY) || 'default'; } catch (e) {}
+    let theme = 'dark';
+    try { theme = localStorage.getItem(THEME_KEY) || 'dark'; } catch (e) {}
     applyTheme(theme);
+    if (themeListenersBound) return;
+    themeListenersBound = true;
     document.querySelectorAll('input[name="theme"]').forEach(input => {
         input.addEventListener('change', () => applyTheme(input.value));
     });
@@ -900,4 +947,4 @@ async function initWelcome() {
 
 window.addEventListener('load', initAudio);
 window.addEventListener('load', initWelcome);
-window.addEventListener('load', initTheme);
+initTheme();
