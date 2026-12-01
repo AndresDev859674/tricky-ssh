@@ -5,7 +5,6 @@ __pycache__/
 *.py
 *.pyc
 bin/
-images/
 passing/
 FAQ.md
 README.md

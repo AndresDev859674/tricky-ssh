@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -41,14 +42,19 @@ type Server struct {
 	appJS       []byte
 	styleCSS    []byte
 	welcomeHTML []byte
+	imageServer http.Handler
 	welcome     bool
 	workspace   string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, welcome bool, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, images fs.FS, welcome bool, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
+	}
+	var imageServer http.Handler
+	if images != nil {
+		imageServer = http.FileServer(http.FS(images))
 	}
 	return &Server{
 		manager:     manager,
@@ -57,6 +63,7 @@ func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welco
 		appJS:       appJS,
 		styleCSS:    styleCSS,
 		welcomeHTML: welcomeHTML,
+		imageServer: imageServer,
 		welcome:     welcome,
 		workspace:   pty.WorkspaceDir(),
 	}
@@ -230,9 +237,19 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "/api/audio"):
 		s.audio(w, r)
 	case path == "/favicon.ico":
-		http.ServeFile(w, r, "images/favicon.ico")
+		if s.imageServer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		// Browsers ask for /favicon.ico by default even when index.html
+		// declares a PNG icon, so point that legacy path at the real file.
+		http.Redirect(w, r, "/images/favicon.png", http.StatusMovedPermanently)
 	case strings.HasPrefix(path, "/images/"):
-		http.StripPrefix("/images/", http.FileServer(http.Dir("images"))).ServeHTTP(w, r)
+		if s.imageServer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.StripPrefix("/images/", s.imageServer).ServeHTTP(w, r)
 	default:
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 	}

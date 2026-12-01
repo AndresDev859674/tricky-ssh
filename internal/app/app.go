@@ -727,7 +727,7 @@ func Main(args []string) int {
 	}
 	fmt.Println("Press Ctrl+C to stop.")
 
-	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), opts.welcome, sound)}
+	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), web.Images, opts.welcome, sound)}
 	var tunnelDone, proxyDone <-chan struct{}
 	if tunnel != nil {
 		tunnelDone = tunnel.done

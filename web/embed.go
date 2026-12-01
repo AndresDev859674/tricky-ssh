@@ -1,7 +1,10 @@
 // Package web embeds the browser UI so the Go binary is self-contained.
 package web
 
-import _ "embed"
+import (
+	"embed"
+	"io/fs"
+)
 
 // Page is the complete HTML document served at /.
 //
@@ -22,3 +25,19 @@ var StyleCSS string
 //
 //go:embed welcome.html
 var WelcomeHTML string
+
+// imageFiles holds the artwork embedded with the web UI.
+//
+//go:embed images
+var imageFiles embed.FS
+
+// Images is the embedded image directory served at /images/.
+var Images = mustSub(imageFiles, "images")
+
+func mustSub(fsys fs.FS, dir string) fs.FS {
+	sub, err := fs.Sub(fsys, dir)
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}

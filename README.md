@@ -1,5 +1,5 @@
 <div>
-    <img width="90" alt="Logo" src="images/logo.png" style="margin-right:10px" align=left alt="logo"><H1>tricky-ssh</H1><br>
+    <img width="90" alt="Logo" src="web/images/logo.png" style="margin-right:10px" align=left alt="logo"><H1>tricky-ssh</H1><br>
 </div>
 
 A web interface for your OpenSSH server.
