@@ -26,6 +26,8 @@ services:
       TRICKY_FAIL2BAN_LOG: ${TRICKY_FAIL2BAN_LOG:-/var/log/messages}
       TRICKY_PROXY: ${TRICKY_PROXY:-}
       TRICKY_PROXY_URL: ${TRICKY_PROXY_URL:-}
+      TRICKY_OWNER_APPROVAL: ${TRICKY_OWNER_APPROVAL:-}
+      TRICKY_OWNER_TOKEN: ${TRICKY_OWNER_TOKEN:-}
       TRICKY_SSH_PUBLIC_KEY: ${TRICKY_SSH_PUBLIC_KEY:-}
     volumes:
       - ./workspace:/workspace

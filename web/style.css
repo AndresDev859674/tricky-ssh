@@ -690,6 +690,116 @@ body {
 }
 
 /* --------------------------------------------------------------------------
+   Owner approval gate
+   -------------------------------------------------------------------------- */
+
+.approval-overlay {
+    position: fixed;
+    inset: 0;
+    background: var(--overlay-bg);
+    -webkit-backdrop-filter: blur(8px);
+    backdrop-filter: blur(8px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 3600;
+    padding: 24px;
+    box-sizing: border-box;
+}
+
+.approval-overlay[hidden] {
+    display: none !important;
+}
+
+.approval-modal {
+    width: min(520px, calc(100vw - 48px));
+    background: var(--modal-bg);
+    border: 1px solid var(--panel-border);
+    box-shadow: 0 0 32px rgba(0, 0, 0, 0.9);
+    border-radius: 4px;
+    padding: 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.approval-kicker {
+    color: var(--warning);
+    font-family: var(--ui-font);
+    font-size: 11px;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+}
+
+.approval-modal h2 {
+    margin: 0;
+    color: var(--text-strong);
+    font-family: var(--ui-font);
+    font-size: 22px;
+    font-weight: 600;
+}
+
+.approval-modal p {
+    margin: 0;
+    color: var(--text);
+    font-size: calc(var(--ui-font-size, 13px) + 1px);
+    line-height: 1.55;
+}
+
+.approval-meta {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 4px 0;
+    padding: 12px;
+    border: 1px solid var(--panel-border);
+    background: var(--panel-bg-alt);
+}
+
+.approval-meta div {
+    min-width: 0;
+}
+
+.approval-meta dt {
+    color: var(--muted);
+    font-family: var(--ui-font);
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+}
+
+.approval-meta dd {
+    margin: 0;
+    color: var(--text-strong);
+    font-family: var(--tricky-font);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+}
+
+.approval-hint {
+    color: var(--muted) !important;
+    font-size: var(--ui-font-size, 13px) !important;
+}
+
+.approval-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 6px;
+}
+
+.approval-actions .action-btn {
+    padding: 5px 10px;
+    font-size: var(--ui-font-size, 13px);
+}
+
+@media (max-width: 520px) {
+    .approval-meta {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* --------------------------------------------------------------------------
    Modals
    -------------------------------------------------------------------------- */
 

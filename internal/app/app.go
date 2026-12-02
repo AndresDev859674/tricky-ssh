@@ -20,7 +20,9 @@ import (
 	"time"
 	"unicode"
 
+	"tricky-ssh/internal/approval"
 	"tricky-ssh/internal/audio"
+	"tricky-ssh/internal/console"
 	"tricky-ssh/internal/pty"
 	"tricky-ssh/internal/security"
 	"tricky-ssh/internal/server"
@@ -68,16 +70,17 @@ func (b *trackedBool) Set(value string) error {
 }
 
 type options struct {
-	private     bool
-	network     bool
-	public      bool
-	cloudflared bool
-	sshServer   string
-	sshUser     string
-	sshKey      string
-	sshOpts     stringList
-	port        int
-	welcome     bool
+	private       bool
+	network       bool
+	public        bool
+	cloudflared   bool
+	sshServer     string
+	sshUser       string
+	sshKey        string
+	sshOpts       stringList
+	port          int
+	welcome       bool
+	ownerApproval trackedBool
 
 	secure      trackedBool
 	passAuth    trackedString
@@ -111,6 +114,10 @@ func printUsage(out io.Writer) {
 	fmt.Fprintln(out, "  --fail2ban[=BOOL]     start a local sshd fail2ban jail when fail2ban is installed")
 	fmt.Fprintln(out, "  --block-mining[=BOOL] block cryptomining traffic and SSH forwarding in sessions")
 	fmt.Fprintln(out, "  --proxy onion|custom   publish the web UI as a Tor onion service or via TRICKY_PROXY_URL")
+	fmt.Fprintln(out)
+	fmt.Fprintln(out, "Access control:")
+	fmt.Fprintln(out, "  --owner-approval[=BOOL]  require the owner to approve each new browser client")
+	fmt.Fprintln(out, "  --require-approval       alias for --owner-approval")
 	fmt.Fprintln(out)
 	fmt.Fprintln(out, "A mode (--private, --network, --public, or --cloudflared) and --ssh-server are both required.")
 }
@@ -278,6 +285,9 @@ func parseOptions(args []string) (options, error) {
 	}
 	opts.passAuth.value = passAuthDefault
 	opts.proxy.value = os.Getenv("TRICKY_PROXY")
+	if opts.ownerApproval.value, err = envBool("TRICKY_OWNER_APPROVAL", false); err != nil {
+		return opts, fmt.Errorf("TRICKY_OWNER_APPROVAL: %w", err)
+	}
 
 	fs := flag.NewFlagSet("tricky-ssh-server", flag.ContinueOnError)
 	// Keep flag's own output quiet so Main can print one consistent error and
@@ -300,6 +310,8 @@ func parseOptions(args []string) (options, error) {
 	fs.Var(&opts.fail2ban, "fail2ban", "start a local sshd fail2ban jail when available")
 	fs.Var(&opts.blockMining, "block-mining", "block cryptomining traffic and SSH forwarding")
 	fs.Var(&opts.proxy, "proxy", "web UI proxy: onion or custom")
+	fs.Var(&opts.ownerApproval, "owner-approval", "require the owner to approve each new browser client")
+	fs.Var(&opts.ownerApproval, "require-approval", "alias for --owner-approval")
 
 	fs.Usage = func() { printUsage(fs.Output()) }
 
@@ -519,6 +531,19 @@ func getPublicIP() string {
 	return ""
 }
 
+// ownerDisplayHost picks a host the owner can realistically put in a browser.
+// A wildcard bind is not a usable URL, so fall back to the machine's LAN
+// address and finally to loopback.
+func ownerDisplayHost(bindHost string) string {
+	if bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::" {
+		return bindHost
+	}
+	if ip := getLocalIP(); ip != "" {
+		return ip
+	}
+	return "127.0.0.1"
+}
+
 func defaultSSHUser() string {
 	if current, err := user.Current(); err == nil && current.Username != "" {
 		return current.Username
@@ -570,6 +595,8 @@ func Main(args []string) int {
 		printUsage(os.Stderr)
 		return 2
 	}
+
+	printBanner(os.Stdout)
 
 	if _, err := exec.LookPath("ssh"); err != nil {
 		fmt.Fprintln(os.Stderr, "error: OpenSSH client 'ssh' not found; install openssh-client")
@@ -657,6 +684,23 @@ func Main(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	terminal := console.New(os.Stdout)
+	interactiveConsole := stdinIsTerminal()
+
+	var approvals *approval.Manager
+	if opts.ownerApproval.value {
+		approvals, err = approval.New(os.Getenv("TRICKY_OWNER_TOKEN"))
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: owner approval: %v\n", err)
+			return 2
+		}
+		approvals.RegisterConsole(terminal)
+		approvals.SetNotifier(func(req approval.Request) {
+			terminal.Printf("[approval] %s requests access from %s", req.ID, req.Address)
+			terminal.Printf("           : approve %s   : deny %s", req.ID, req.ID)
+		})
+	}
+
 	if opts.fail2ban.value {
 		_, detail := security.StartFail2ban(ctx, os.Getenv("TRICKY_FAIL2BAN_LOG"), os.Getenv("TRICKY_FAIL2BAN_CONFIG"))
 		fmt.Printf("fail2ban: %s\n", detail)
@@ -725,9 +769,44 @@ func Main(args []string) int {
 		fmt.Printf("Proxy (%s): %s\n", proxy.mode, proxy.url)
 		fmt.Println("The origin web server is bound to loopback only.")
 	}
+	if approvals != nil {
+		ownerURL := "http://" + net.JoinHostPort(ownerDisplayHost(bindHost), strconv.Itoa(opts.port)) + "/owner"
+		switch {
+		case tunnelURL != "":
+			ownerURL = strings.TrimRight(tunnelURL, "/") + "/owner"
+		case proxy != nil && proxy.url != "":
+			ownerURL = strings.TrimRight(proxy.url, "/") + "/owner"
+		}
+		fmt.Println("Owner approval: ON (each new browser client must be approved)")
+		fmt.Printf("Owner console: %s\n", ownerURL)
+		if os.Getenv("TRICKY_OWNER_TOKEN") == "" {
+			fmt.Printf("Owner password: %s\n", approvals.Token())
+		} else {
+			fmt.Println("Owner password: set by TRICKY_OWNER_TOKEN")
+		}
+		fmt.Println("Owner commands: list | approve <id> | deny <id> (open with :)")
+	}
+	if interactiveConsole {
+		fmt.Println("Server console: press : to open the command terminal (Esc leaves, Ctrl+C stops).")
+	}
 	fmt.Println("Press Ctrl+C to stop.")
+	consoleCtx, stopConsole := context.WithCancel(ctx)
+	consoleDone := make(chan struct{})
+	go func() {
+		defer close(consoleDone)
+		terminal.Run(consoleCtx, os.Stdin, interactiveConsole)
+	}()
+	stopLogs := terminal.ForwardLogs()
+	defer func() {
+		// Flush pending log lines through the console while it is still
+		// connected, then let it restore the terminal mode and its Perl child
+		// before main calls os.Exit.
+		stopLogs()
+		stopConsole()
+		<-consoleDone
+	}()
 
-	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), web.Images, opts.welcome, sound)}
+	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), web.Images, approvals, opts.welcome, sound)}
 	var tunnelDone, proxyDone <-chan struct{}
 	if tunnel != nil {
 		tunnelDone = tunnel.done

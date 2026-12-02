@@ -36,6 +36,8 @@ ENV TRICKY_MODE=public \
     TRICKY_SECURE=1 \
     TRICKY_PROXY="" \
     TRICKY_PROXY_URL="" \
+    TRICKY_OWNER_APPROVAL=0 \
+    TRICKY_OWNER_TOKEN="" \
     TRICKY_FAIL2BAN_LOG=/var/log/messages \
     TRICKY_FAIL2BAN_CONFIG=""
 
@@ -67,6 +69,7 @@ RUN apk add --no-cache \
       procps \
       pciutils \
       ffmpeg \
+      perl \
       lsblk \
       sudo \
       fastfetch

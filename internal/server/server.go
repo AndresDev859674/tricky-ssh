@@ -19,6 +19,7 @@ import (
 
 	"time"
 
+	"tricky-ssh/internal/approval"
 	"tricky-ssh/internal/audio"
 	"tricky-ssh/internal/pty"
 )
@@ -43,12 +44,13 @@ type Server struct {
 	styleCSS    []byte
 	welcomeHTML []byte
 	imageServer http.Handler
+	approvals   *approval.Manager
 	welcome     bool
 	workspace   string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, images fs.FS, welcome bool, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, images fs.FS, approvals *approval.Manager, welcome bool, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
 	}
@@ -64,6 +66,7 @@ func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welco
 		styleCSS:    styleCSS,
 		welcomeHTML: welcomeHTML,
 		imageServer: imageServer,
+		approvals:   approvals,
 		welcome:     welcome,
 		workspace:   pty.WorkspaceDir(),
 	}
@@ -133,6 +136,17 @@ func confinePath(raw, workspace string) (string, bool) {
 // original handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	logf("%s %s %s", r.RemoteAddr, r.Method, r.URL.RequestURI())
+	if s.approvals != nil {
+		if strings.HasPrefix(r.URL.Path, "/owner") {
+			s.serveOwner(w, r)
+			return
+		}
+		clientID := s.clientID(w, r)
+		if !s.approvalAllowed(r) && !s.approvals.Approved(clientID) {
+			s.denyUnapproved(w, clientID)
+			return
+		}
+	}
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
 		s.doGet(w, r)
@@ -171,6 +185,8 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 			Enabled bool   `json:"enabled"`
 			HTML    string `json:"html"`
 		}{Enabled: s.welcome, HTML: string(s.welcomeHTML)}, http.StatusOK)
+	case path == "/api/approval":
+		s.approvalStatus(w, r)
 	case strings.HasPrefix(path, "/api/disk_details"):
 		writeJSON(w, diskDetails(s.workspace), http.StatusOK)
 	case strings.HasPrefix(path, "/api/files/download_dir"):

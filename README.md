@@ -75,12 +75,39 @@ You can also run it directly with `go run ./cmd/tricky-ssh-server <flags>`. Then
 | `--fail2ban[=BOOL]` | Start a local `sshd` fail2ban jail when fail2ban is installed; skipped silently when it is not. Enabled under `--secure`. |
 | `--block-mining[=BOOL]` | Block cryptomining traffic (Monero miners in particular), disable SSH forwarding/agent forwarding, and terminate matching sessions. Enabled under `--secure`. |
 | `--proxy onion\|custom` | Bind the web UI to loopback and publish it through Tor (`onion`) or a user-supplied tunnel URL (`custom`). |
+| `--owner-approval[=BOOL]` | Require the owner to approve each new browser client before it can open a terminal. Also available as `--require-approval`; env `TRICKY_OWNER_APPROVAL`. |
 
 Exactly one mode and `--ssh-server` are required.
 
 With the default `--secure`, tricky-ssh permits password authentication but rejects root logins, blocks forwarding, and refuses known mining pools/commands in terminal sessions. Password authentication is allowed by default; use `--pass-auth no` (or `TRICKY_PASS_AUTH=no`) to require key-based login. `--secure=false` also restores root access and disables the fail2ban/mining protections.
 
 `--proxy onion` requires the `tor` binary and prints an `http://<name>.onion` address; `--proxy custom` requires `TRICKY_PROXY_URL` and only displays the URL you already configured. In both cases the origin web server is bound to `127.0.0.1` so it cannot be reached directly.
+
+## Server console
+
+`tricky-ssh-server` keeps a live command terminal on its own stdin/stdout. Press `:` to open it; unlike the old line-based console, no Enter is needed to enter command mode. Type a command and press Enter, use Up/Down for history and Tab to complete command names, and press Esc (or run `exit`) to leave command mode. `help` lists every command.
+
+The terminal UI is written in Perl and embedded in the server binary; the server needs `perl` (and the standard `stty` command) at runtime. The Go side still runs the commands, so features keep their handlers in-process. If Perl is unavailable the server still runs, but the interactive terminal is disabled and console messages are written directly to stdout.
+
+Server log lines are routed through the terminal, so they appear above the prompt instead of overwriting what you are typing.
+
+The console is always available, even without `--owner-approval`, and features register the commands they need. When stdin is not a terminal, commands can still be piped in one per line.
+
+## Owner approval
+
+`--owner-approval` (or `TRICKY_OWNER_APPROVAL=1`) puts every new browser behind an approval gate. The browser is identified by an HttpOnly cookie and starts as `pending`; the terminal, file browser, process list, proxy, upload, and audio endpoints all return `403` until the owner approves that request. The page shows a waiting screen with the short request id and polls until the decision is made.
+
+The owner approves from either place:
+
+- **Owner console** — open the printed `Owner console` URL. It uses HTTP Basic auth; the password is printed at startup, or supplied with `TRICKY_OWNER_TOKEN`. Approve, deny, or revoke clients from the table.
+- **Server console** — press `:` to open the live command terminal (no Enter needed), then run `list`, `approve <id>`, `deny <id>`, or `help` (for example `approve 46c3c044`). A lone `:` shows the command list, and new requests print their id with ready-to-paste commands. These commands are registered only while `--owner-approval` is enabled.
+
+Approvals live in memory for the lifetime of the process. Restarting the server clears them and asks every browser again. The owner token is never placed in a URL or the request log.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TRICKY_OWNER_APPROVAL` | `0` | Same as `--owner-approval`. |
+| `TRICKY_OWNER_TOKEN` | generated | Fixed owner password (at least 16 characters) for the owner console. |
 
 Useful environment variables: `TRICKY_WORKSPACE` sets the starting directory for new sessions, `TRICKY_NETWORK_HOST` overrides the address chosen by `--network`, `TRICKY_DEBUG=0` quiets request logging, `TRICKY_CLOUDFLARED_BIN` selects a custom cloudflared executable, and `TRICKY_CLOUDFLARED_ARGS` appends extra arguments to `cloudflared tunnel`. Security defaults can also be set with `TRICKY_SECURE`, `TRICKY_PASS_AUTH`, `TRICKY_NO_ROOT`, `TRICKY_FAIL2BAN`, and `TRICKY_BLOCK_MINING`; `TRICKY_PROXY` and `TRICKY_PROXY_URL` mirror `--proxy`.
 
@@ -187,6 +214,8 @@ To point the web terminal at an external server instead, set `TRICKY_SSH_SERVER`
 | `TRICKY_SSH_PUBLIC_KEY` | empty | Public key authorized for the generated non-root user instead of the generated key pair. |
 | `TRICKY_PROXY` | empty | `onion` to publish the web UI over Tor, or `custom` to use `TRICKY_PROXY_URL`. |
 | `TRICKY_PROXY_URL` | empty | URL shown when `TRICKY_PROXY=custom`. |
+| `TRICKY_OWNER_APPROVAL` | `0` | Set to `1` to require owner approval for each new browser client. |
+| `TRICKY_OWNER_TOKEN` | generated | Fixed owner password (16+ characters) for the owner console. |
 | `TRICKY_CLOUDFLARED_BIN` | `cloudflared` | Cloudflared executable used by `TRICKY_MODE=cloudflared`. |
 | `TRICKY_CLOUDFLARED_ARGS` | empty | Extra arguments appended to `cloudflared tunnel` (shell-style quoting is supported). |
 
@@ -251,6 +280,7 @@ make build
 - `--fail2ban` starts a local `sshd` jail when `fail2ban-client`/`fail2ban-server` are installed. It writes a managed jail to `/etc/fail2ban/jail.d/tricky-ssh.conf` and skips cleanly if the package is missing. Kernel-level banning still needs a working firewall (the Docker image installs `iptables`; Docker may require `NET_ADMIN` for bans to apply).
 - `--block-mining` blocks known mining pools (for example `pool.minexmr.com`, `moneroocean.stream`), `stratum+tcp://` URLs, common miner binaries, and mining ports used with pool keywords. Matching input or output is logged and the session is terminated.
 - `--proxy onion` is the recommended way to reach the web UI from outside your machine: Tor publishes a hidden service and the origin only listens on loopback. `--proxy custom` does the same for a tunnel you configured via `TRICKY_PROXY_URL`.
+- `--owner-approval` gates every new browser behind an owner decision. Use it when the page is reachable by people who should not get immediate terminal access; combine it with `--proxy` or `--cloudflared` so the login page itself is not the only barrier.
 - The web terminal still runs with the privileges of the SSH user you connect as. Do not expose `--public` directly to the internet; put it behind a VPN or an authenticated reverse proxy.
 - `--network` limits the listener to your LAN/home address, but anyone on that network can still open the page.
 - `--secure=false` restores the previous permissive behavior. If you use it, change the default Docker SSH password and keep the interface on a trusted network.

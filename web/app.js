@@ -361,8 +361,6 @@ if ('ResizeObserver' in window) {
     new ResizeObserver(scheduleResize).observe(terminalContainer);
 }
 
-createNewTab();
-
 const tabBar = document.getElementById('tab-bar');
 let tabBarOpen = false;
 
@@ -961,6 +959,82 @@ async function initWelcome() {
     } catch (e) {}
 }
 
-window.addEventListener('load', initAudio);
-window.addEventListener('load', initWelcome);
+// Owner approval gate -------------------------------------------------------
+
+const APPROVAL_POLL_MS = 2000;
+let approvalTimer = null;
+let approvalChecking = false;
+let uiStarted = false;
+
+function startUI() {
+    if (uiStarted) return;
+    uiStarted = true;
+    const overlay = document.getElementById('approval-overlay');
+    if (overlay) overlay.hidden = true;
+    createNewTab();
+    initAudio();
+    initWelcome();
+}
+
+function renderApproval(data) {
+    const overlay = document.getElementById('approval-overlay');
+    if (!overlay) {
+        startUI();
+        return;
+    }
+    const denied = data.status === 'denied';
+    document.getElementById('approval-title').textContent = denied ? 'Access denied' : 'Waiting for the owner';
+    document.getElementById('approval-message').textContent = denied
+        ? 'The owner denied this browser access to the terminal.'
+        : 'This browser is asking for permission to open a terminal.';
+    document.getElementById('approval-id').textContent = data.request_id || '\u2014';
+    document.getElementById('approval-address').textContent = data.address || 'unknown';
+    document.getElementById('approval-hint').textContent = denied
+        ? 'Ask the owner to approve this request from the owner console.'
+        : 'Ask the server owner to approve this request from the owner console.';
+    overlay.hidden = false;
+}
+
+async function checkApproval() {
+    try {
+        const res = await fetch('/api/approval', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return await res.json();
+    } catch (err) {
+        return { enabled: true, status: 'pending', request_id: '', address: 'server unreachable' };
+    }
+}
+
+async function pollApproval() {
+    if (approvalChecking) return;
+    approvalChecking = true;
+    const data = await checkApproval();
+    approvalChecking = false;
+    if (!data.enabled || data.status === 'approved') {
+        if (approvalTimer) clearTimeout(approvalTimer);
+        approvalTimer = null;
+        startUI();
+        return;
+    }
+    renderApproval(data);
+    approvalTimer = setTimeout(pollApproval, APPROVAL_POLL_MS);
+}
+
+async function initApproval() {
+    const data = await checkApproval();
+    if (!data.enabled || data.status === 'approved') {
+        startUI();
+        return;
+    }
+    renderApproval(data);
+    approvalTimer = setTimeout(pollApproval, APPROVAL_POLL_MS);
+}
+
+document.getElementById('approval-retry')?.addEventListener('click', () => {
+    if (approvalTimer) clearTimeout(approvalTimer);
+    approvalTimer = null;
+    pollApproval();
+});
+
+window.addEventListener('load', initApproval);
 initTheme();
