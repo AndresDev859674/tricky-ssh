@@ -27,6 +27,7 @@ jobs:
       - run: CGO_ENABLED=0 go build ./...
 
   build-matrix:
+    name: Build (${{ matrix.label }})
     needs: verify-linux
     runs-on: ubuntu-latest
     strategy:
