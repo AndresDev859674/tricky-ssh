@@ -44,19 +44,24 @@ type Server struct {
 	styleCSS    []byte
 	welcomeHTML []byte
 	imageServer http.Handler
+	cdnServer   http.Handler
 	approvals   *approval.Manager
 	welcome     bool
 	workspace   string
 }
 
 // New creates an HTTP server backed by the given session and audio managers.
-func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, images fs.FS, approvals *approval.Manager, welcome bool, sound *audio.Manager) *Server {
+func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welcomeHTML []byte, images fs.FS, cdnFS fs.FS, approvals *approval.Manager, welcome bool, sound *audio.Manager) *Server {
 	if sound == nil {
 		sound = audio.New(audio.Config{Backend: "off"})
 	}
 	var imageServer http.Handler
 	if images != nil {
 		imageServer = http.FileServer(http.FS(images))
+	}
+	var cdnServer http.Handler
+	if cdnFS != nil {
+		cdnServer = http.FileServer(http.FS(cdnFS))
 	}
 	return &Server{
 		manager:     manager,
@@ -66,6 +71,7 @@ func New(manager *pty.Manager, html []byte, appJS []byte, styleCSS []byte, welco
 		styleCSS:    styleCSS,
 		welcomeHTML: welcomeHTML,
 		imageServer: imageServer,
+		cdnServer:   cdnServer,
 		approvals:   approvals,
 		welcome:     welcome,
 		workspace:   pty.WorkspaceDir(),
@@ -266,6 +272,12 @@ func (s *Server) doGet(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		http.StripPrefix("/images/", s.imageServer).ServeHTTP(w, r)
+	case strings.HasPrefix(path, "/cdn/"):
+		if s.cdnServer == nil {
+			http.NotFound(w, r)
+			return
+		}
+		http.StripPrefix("/cdn/", s.cdnServer).ServeHTTP(w, r)
 	default:
 		http.Error(w, http.StatusText(http.StatusNotFound), http.StatusNotFound)
 	}

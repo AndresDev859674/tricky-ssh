@@ -34,6 +34,16 @@ var imageFiles embed.FS
 // Images is the embedded image directory served at /images/.
 var Images = mustSub(imageFiles, "images")
 
+// cdnFiles holds the terminal emulator assets (xterm.js and addons) embedded
+// from web/cdn so they are served natively by the Go binary instead of an
+// external CDN.
+//
+//go:embed cdn
+var cdnFiles embed.FS
+
+// CDN is the embedded CDN directory served at /cdn/.
+var CDN = mustSub(cdnFiles, "cdn")
+
 func mustSub(fsys fs.FS, dir string) fs.FS {
 	sub, err := fs.Sub(fsys, dir)
 	if err != nil {

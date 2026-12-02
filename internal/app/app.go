@@ -806,7 +806,7 @@ func Main(args []string) int {
 		<-consoleDone
 	}()
 
-	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), web.Images, approvals, opts.welcome, sound)}
+	httpd := &http.Server{Handler: server.New(manager, []byte(web.Page), []byte(web.AppJS), []byte(web.StyleCSS), []byte(web.WelcomeHTML), web.Images, web.CDN, approvals, opts.welcome, sound)}
 	var tunnelDone, proxyDone <-chan struct{}
 	if tunnel != nil {
 		tunnelDone = tunnel.done
