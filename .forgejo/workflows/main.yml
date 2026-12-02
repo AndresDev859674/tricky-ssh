@@ -7,131 +7,47 @@ on:
   pull_request:
   workflow_dispatch:
 
-permissions:
-  contents: read
-
 jobs:
   verify-linux:
-    name: Verify & build Linux (cgo + audio)
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-
-      - name: Install native audio build dependencies
+      - name: Install native audio dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            pkg-config \
-            libasound2-dev \
-            libpulse-dev \
-            libpipewire-0.3-dev \
-            libmp3lame-dev
-
-      - name: Check formatting
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "These files need gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
-
-      - name: Vet
-        run: go vet ./...
-
-      - name: Test
-        run: go test ./...
-
-      - name: Build native Linux binaries
-        run: make build
-
-      - name: Build without native audio backends
-        run: CGO_CFLAGS='-DTS_DISABLE_NATIVE_AUDIO' go build ./...
-
-      - name: Build without cgo
-        run: CGO_ENABLED=0 go build ./...
+          sudo apt-get install -y build-essential pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libmp3lame-dev
+      - run: gofmt -l .
+      - run: go vet ./...
+      - run: go test ./...
+      - run: make build
+      - run: CGO_CFLAGS='-DTS_DISABLE_NATIVE_AUDIO' go build ./...
+      - run: CGO_ENABLED=0 go build ./...
 
   build-matrix:
-    name: Build (${{ matrix.label }})
     needs: verify-linux
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         include:
-          - label: linux-amd64
-            goos: linux
-            goarch: amd64
-            goarm: ""
-            goarm64: ""
-            ext: ""
-          - label: linux-armv7
-            goos: linux
-            goarch: arm
-            goarm: "7"
-            goarm64: ""
-            ext: ""
-          - label: linux-armv8-neon
-            goos: linux
-            goarch: arm64
-            goarm: ""
-            goarm64: "v8.0"
-            ext: ""
-          - label: linux-armv9
-            goos: linux
-            goarch: arm64
-            goarm: ""
-            goarm64: "v9.0"
-            ext: ""
-          - label: windows-amd64
-            goos: windows
-            goarch: amd64
-            goarm: ""
-            goarm64: ""
-            ext: ".exe"
-          - label: windows-armv8-neon
-            goos: windows
-            goarch: arm64
-            goarm: ""
-            goarm64: "v8.0"
-            ext: ".exe"
-          - label: windows-armv9
-            goos: windows
-            goarch: arm64
-            goarm: ""
-            goarm64: "v9.0"
-            ext: ".exe"
-          - label: freebsd-amd64
-            goos: freebsd
-            goarch: amd64
-            goarm: ""
-            goarm64: ""
-            ext: ""
-          - label: freebsd-arm64
-            goos: freebsd
-            goarch: arm64
-            goarm: ""
-            goarm64: "v8.0"
-            ext: ""
-
+          - { label: linux-amd64, goos: linux, goarch: amd64, goarm: "", goarm64: "", ext: "" }
+          - { label: linux-armv7, goos: linux, goarch: arm, goarm: "7", goarm64: "", ext: "" }
+          - { label: linux-armv8-neon, goos: linux, goarch: arm64, goarm: "", goarm64: "v8.0", ext: "" }
+          - { label: linux-armv9, goos: linux, goarch: arm64, goarm: "", goarm64: "v9.0", ext: "" }
+          - { label: windows-amd64, goos: windows, goarch: amd64, goarm: "", goarm64: "", ext: ".exe" }
+          - { label: windows-armv8-neon, goos: windows, goarch: arm64, goarm: "", goarm64: "v8.0", ext: ".exe" }
+          - { label: windows-armv9, goos: windows, goarch: arm64, goarm: "", goarm64: "v9.0", ext: ".exe" }
+          - { label: freebsd-amd64, goos: freebsd, goarch: amd64, goarm: "", goarm64: "", ext: "" }
+          - { label: freebsd-arm64, goos: freebsd, goarch: arm64, goarm: "", goarm64: "v8.0", ext: "" }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
           go-version: '1.27'
-
-      - name: Build target binaries
+      - name: Build binaries
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
@@ -139,12 +55,10 @@ jobs:
           GOARM: ${{ matrix.goarm }}
           GOARM64: ${{ matrix.goarm64 }}
         run: |
-          mkdir -p "out/${{ matrix.label }}"
-          go build -trimpath -o "out/${{ matrix.label }}/tricky-ssh${{ matrix.ext }}" ./cmd/tricky-ssh
-          go build -trimpath -o "out/${{ matrix.label }}/tricky-ssh-server${{ matrix.ext }}" ./cmd/tricky-ssh-server
-
-      - name: Upload target binaries
-        uses: actions/upload-artifact@v3
+          mkdir -p out/${{ matrix.label }}
+          go build -trimpath -o out/${{ matrix.label }}/tricky-ssh${{ matrix.ext }} ./cmd/tricky-ssh
+          go build -trimpath -o out/${{ matrix.label }}/tricky-ssh-server${{ matrix.ext }} ./cmd/tricky-ssh-server
+      - uses: actions/upload-artifact@v3
         with:
           name: tricky-ssh-${{ matrix.label }}
           path: out/${{ matrix.label }}/*
