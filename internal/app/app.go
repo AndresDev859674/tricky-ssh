@@ -754,6 +754,17 @@ func Main(args []string) int {
 	fmt.Printf("tricky-ssh listening on http://%s:%d\n", bindHost, opts.port)
 	fmt.Printf("mode: %s\n", modeLabel)
 	fmt.Printf("SSH target: %s\n", destination)
+	if sshUser == "root" {
+		fmt.Println("WARNING: You are connecting as root. Many sshd configurations (including FreeBSD's default)")
+		fmt.Println("         disable password login for root (PermitRootLogin prohibit-password). If the password")
+		fmt.Println("         prompt repeats and then fails with \"Permission denied\", use an SSH key instead:")
+		fmt.Println("         tricky-ssh-server --ssh-server root@HOST --ssh-key /path/to/key")
+	}
+	if opts.passAuth.value == "yes" && keyPath == "" {
+		fmt.Println("WARNING: No SSH key supplied. Password authentication depends on the remote sshd allowing")
+		fmt.Println("         PasswordAuthentication yes (and KbdInteractiveAuthentication yes). If login fails,")
+		fmt.Println("         either enable password auth on the remote host or supply --ssh-key.")
+	}
 	switch {
 	case opts.network:
 		fmt.Println("Reachable from devices on the same network.")
