@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"tricky-ssh/internal/platform"
 )
 
 type systemStatsPayload struct {
@@ -59,10 +61,8 @@ type diskEntry struct {
 }
 
 func statfsGB(path string, digits int) (total, free float64) {
-	// Best-effort fallback: no syscall.Statfs on Windows in this codebase.
-	_ = path
-	_ = digits
-	return 0, 0
+	total, free = platform.DiskUsage(path)
+	return roundTo(total, digits), roundTo(free, digits)
 }
 
 func diskDetails(workspace string) []diskEntry {

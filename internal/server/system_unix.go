@@ -12,7 +12,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"tricky-ssh/internal/platform"
 )
 
 type driverGroup struct {
@@ -269,11 +270,7 @@ func systemSpecs() systemSpecsPayload {
 		threads = 1
 	}
 	memoryBytes := memTotalBytesFromFile(readTrimmed("/proc/meminfo"))
-	var info syscall.Sysinfo_t
-	var uptime int64
-	if err := syscall.Sysinfo(&info); err == nil {
-		uptime = int64(info.Uptime)
-	}
+	uptime := platform.UptimeSeconds()
 	return systemSpecsPayload{
 		Hostname:     hostname,
 		OS:           osName(),

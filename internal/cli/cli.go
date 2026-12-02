@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"tricky-ssh/internal/platform"
 )
 
 const version = "1.4.0"
@@ -202,7 +204,7 @@ func printCPU() {
 }
 
 func printUptime() {
-	sec := uptimeSeconds()
+	sec := platform.UptimeSeconds()
 	min := sec / 60
 	fmt.Printf("[tricky-ssh] Runner Uptime: %dh %dm %ds\n", min/60, min%60, sec%60)
 }
@@ -214,8 +216,12 @@ func printInfo() {
 	if limit > 0 {
 		limitMem = formatBytes(float64(limit))
 	}
-	diskUsed, diskTotal := diskInfo()
-	sec := uptimeSeconds()
+	diskTotal, diskFree := platform.DiskUsage("/")
+	diskUsed := diskTotal - diskFree
+	if diskUsed < 0 {
+		diskUsed = 0
+	}
+	sec := platform.UptimeSeconds()
 	min := sec / 60
 
 	fmt.Println("+---------------------------------------------------+")

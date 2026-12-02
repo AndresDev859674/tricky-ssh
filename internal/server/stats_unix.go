@@ -11,8 +11,9 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"unicode"
+
+	"tricky-ssh/internal/platform"
 )
 
 type systemStatsPayload struct {
@@ -30,17 +31,8 @@ type systemStatsPayload struct {
 }
 
 func statfsGB(path string, digits int) (total, free float64) {
-	var st syscall.Statfs_t
-	if err := syscall.Statfs(path, &st); err != nil {
-		return 0, 0
-	}
-	blockSize := int64(st.Frsize)
-	if blockSize == 0 {
-		blockSize = int64(st.Bsize)
-	}
-	div := float64(1024 * 1024 * 1024)
-	return roundTo(float64(st.Blocks)*float64(blockSize)/div, digits),
-		roundTo(float64(st.Bavail)*float64(blockSize)/div, digits)
+	total, free = platform.DiskUsage(path)
+	return roundTo(total, digits), roundTo(free, digits)
 }
 
 type meminfoSample struct {
